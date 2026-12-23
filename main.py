@@ -1,0 +1,34 @@
+"""StepFlow: the program you run."""
+import streamlit as st
+
+st.set_page_config(page_title="StepFlow", page_icon="🦶", layout="wide")  # must be the first Streamlit call
+
+from ui.admin_pages import page_admin, page_check, page_cohort, page_report, page_upload  # noqa: E402
+from ui.auth_pages import current_user, page_login, page_users, sidebar  # noqa: E402
+from ui.style import apply_style  # noqa: E402
+from ui.user_pages import page_user  # noqa: E402
+
+from ui.theme import patch_plotly  # noqa: E402
+
+patch_plotly()
+from backend import db  # noqa: E402
+
+db.ensure_ready()
+user = current_user()
+apply_style(logged_in=user is not None)
+
+if user is None:
+    page_login()
+    st.stop()
+
+ROLE_PAGES = {
+    "participant": {"My Result": page_user},
+    "admin": {"Overview": page_admin, "Cohort Explorer": page_cohort, "Data Upload": page_upload,
+              "Reports": page_report, "Model Evaluation": page_check, "Users": page_users},
+}
+PAGES = ROLE_PAGES[user["role"]]
+if st.session_state.get("page") not in PAGES:
+    st.session_state["page"] = list(PAGES)[0]
+
+sidebar(PAGES, {"admin": "Research staff"}.get(user["role"], "Participant"))
+PAGES[st.session_state["page"]]()

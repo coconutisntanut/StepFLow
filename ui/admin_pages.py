@@ -11,7 +11,7 @@ import streamlit as st
 import tempfile
 from backend.analysis import build_check, rank_auc
 from backend import db
-from backend.model import CLASSES, CONFIGS
+from backend.model import CLASSES, CONFIGS, three_class
 from backend.data import (build_maps, build_maps_cached, has_data, has_labels, load_cohort, load_labels, raw_files_index,
                           rebuild_cohort, stamp)
 from config import CLASS_COLORS, FLAT_AI, HIGH_AI, LEFT_COLOR, RIGHT_COLOR
@@ -356,10 +356,20 @@ def page_report():
         st.caption("Pressure maps are shown when this participant's three raw CSV files are in a folder under this app.")
 
 
+def _set_page(n: int):
+    st.session_state["admin_pg"] = n
+
+
+def _show_date(v) -> str:
+    """6/29/2026 (as stored) -> 29/6/2026."""
+    d = pd.to_datetime(v, format="%m/%d/%Y", errors="coerce")
+    return f"{d.day}/{d.month}/{d.year}" if pd.notna(d) else str(v)
+
 def page_admin():
     if not require_role("admin"):
         return
-    st.title("Overview")
+    st.title("Dashboard Overview")
+    st.caption("Summary of participant assessments and classification performance.")
     coh, lab = load_cohort(), load_labels()
     if coh is None:
         st.info("No participant data yet. Build it from the Cohort Explorer page.")
@@ -369,14 +379,26 @@ def page_admin():
     if "participant_class" not in df.columns:
         df["participant_class"] = np.nan
 
-    a, b = st.columns([1, 2.2])
-    with a.container(border=True, height=320):
-        card_title("Total participants screened")
-        st.markdown(f"<div class='big-result' style='font-size:3.2rem'>{len(df)}</div>", unsafe_allow_html=True)
-        st.caption(f"Recording warnings: {int(df['needs_review'].sum())} · "
-                   f"Arch Index labels: {int(df['participant_class'].notna().sum())}")
-    with b.container(border=True, height=320):
-        card_title("Average arch index by examination date")
+    # the saved result of the nested cross-validation (Configuration B, best model), not a number typed in here
+    ev = db.load_evaluation()
+    best = res = None
+    if ev is not None:
+        best = ev["best"]["B"]
+        res = ev["configs"]["B"][best]
+
+    c = st.columns(4)
+    with c[0].container(border=True, height=135):
+        st.metric("Total Participants", len(df))
+    with c[1].container(border=True, height=135):
+        st.metric("Arch Index Labels", int(df["participant_class"].notna().sum()))
+    with c[2].container(border=True, height=135):
+        st.metric("Records Flagged for Review", int(df["needs_review"].sum()), help="Participants with a warning on their recording")
+    with c[3].container(border=True, height=135):
+        st.metric("Cross-Validated Accuracy", f"{res['mean']['accuracy'] * 100:.1f}%" if res else "-",
+                  help="Random Forest, walking-pressure and demographic features, nested cross-validation")
+
+    with st.container(border=True):
+        card_title("Mean Arch Index by Assessment Date")
         if chk is None:
             st.info("Needs the labels table.")
         else:
@@ -384,75 +406,98 @@ def page_admin():
                 coh[["participant_id", "exam_date"]], on="participant_id")
             per["date"] = pd.to_datetime(per["exam_date"], format="%m/%d/%Y", errors="coerce")
             tr = per.dropna(subset=["date"]).groupby("date").agg(ai=("ai", "mean"), n=("ai", "size")).reset_index()
-            fig = go.Figure(go.Scatter(x=tr["date"], y=tr["ai"], mode="lines+markers", line=dict(color="#52606d"),
-                                       customdata=tr["n"], hovertemplate="%{x|%d %b %Y}<br>mean %{y:.3f} (%{customdata} people)<extra></extra>"))
-            fig.add_hrect(y0=HIGH_AI, y1=FLAT_AI, fillcolor=CLASS_COLORS["normal"], opacity=0.08, line_width=0)
-            fig.update_layout(height=250, margin=dict(l=0, r=0, t=10, b=0), yaxis_title="Mean arch index", xaxis_title=None)
+            fig = go.Figure(go.Scatter(x=tr["date"], y=tr["ai"], mode="markers", name="Mean Arch Index",
+                                       marker=dict(size=10, color="#486581"), customdata=tr["n"],
+                                       hovertemplate="%{x|%d %b %Y}<br>Mean Arch Index: %{y:.3f}<br>"
+                                                     "Participants assessed: %{customdata}<extra></extra>"))
+            fig.add_hrect(y0=HIGH_AI, y1=FLAT_AI, fillcolor=CLASS_COLORS["normal"], opacity=0.10, line_width=0)
+            fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="square", size=12, color="#bcd0e8"),
+                                     name=f"Normal Arch Index range ({HIGH_AI:.2f}–{FLAT_AI:.2f})"))
+            fig.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0), yaxis_title="Mean Arch Index", xaxis_title=None,
+                              legend=dict(orientation="h", y=-0.12, x=0, title=None))
             st.plotly_chart(fig, key="admin-trend")
+            st.caption("Each point represents the mean Arch Index of participants assessed on the corresponding date. "
+                       "The measurements represent cross-sectional assessments rather than longitudinal changes.")
 
-    a, b = st.columns([2.2, 1])
-    with a.container(border=True, height=330):
-        card_title("Class breakdown")
-        pc = df["participant_class"].dropna()
-        if pc.empty:
+    a, b = st.columns([1.3, 1])
+    with a.container(border=True, height=420):
+        card_title("Participant Class Distribution")
+        if lab is None or "L_class" not in df.columns or df["L_class"].isna().all():
             st.info("Needs the labels table.")
         else:
-            grp = pc.str.split().str[0].str.capitalize()
-            detail = pc.str.replace(r"\s*\(.\)", "", regex=True)
-            kind = detail.str.split().str[-1].where(pc != "normal", "normal")
-            t = pd.DataFrame({"Group": grp, "Type": kind}).value_counts().reset_index(name="n")
-            t["pct"] = (100 * t["n"] / t["n"].sum()).round(0)
-            t["Type"] = t["Type"].str.capitalize()
-            fig = px.bar(t, x="Group", y="n", color="Type", color_discrete_map={k.capitalize(): v for k, v in CLASS_COLORS.items()}, text=t["pct"].astype(int).astype(str) + "%",
-                         category_orders={"Group": ["Bilateral", "Normal", "Unilateral"]}, labels={"n": "Participants"})
-            fig.update_layout(height=260, margin=dict(l=0, r=0, t=10, b=0), legend_title=None, xaxis_title=None)
-            st.plotly_chart(fig, key="admin-class")
-    with b.container(border=True, height=330):
-        card_title("Screening estimate")
-        if chk is None:
-            st.info("Needs the labels table.")
+            three = three_class(df.dropna(subset=["L_class", "R_class"]))
+            names = {"Normal": "Normal (non-flat foot)", "Unilateral": "Unilateral Flat Foot", "Bilateral": "Bilateral Flat Foot"}
+            colors = {"Normal": "#2b6cb0", "Unilateral": "#dd9f20", "Bilateral": "#d1495b"}
+            total = len(three)
+            html = ""
+            for k in CLASSES:
+                n = int((three == k).sum())
+                pct = 100 * n / total if total else 0
+                html += (f"<div class='dist-row'><span>{names[k]}</span><b>{n} ({pct:.1f}%)</b></div>"
+                         f"<div class='dist-track'><div class='dist-fill' style='width:{pct:.1f}%;background:{colors[k]}'></div></div>")
+            st.markdown(html, unsafe_allow_html=True)
+            st.caption(f"Based on Arch Index-derived labels from {total} participants. "
+                       "The Normal class includes high-arched feet without flat foot.")
+    with b.container(border=True, height=420):
+        card_title("Cross-Validated Classification Accuracy")
+        if res is None:
+            st.info("The models have not been trained yet. Open Model Evaluation to train them.")
         else:
-            acc = float((chk["feet"]["est_class"] == chk["feet"]["fair_class"]).mean())
-            fig = go.Figure(go.Pie(values=[acc, 1 - acc], hole=0.72, sort=False, direction="clockwise", marker=dict(colors=["#52606d", "#e4e7eb"]),
+            acc = float(res["mean"]["accuracy"])
+            fig = go.Figure(go.Pie(values=[acc, 1 - acc], hole=0.72, sort=False, direction="clockwise", marker=dict(colors=["#486581", "#e4e7eb"]),
                                    textinfo="none", hoverinfo="skip", showlegend=False))
             fig.update_layout(height=170, margin=dict(l=0, r=0, t=0, b=0),
-                              annotations=[dict(text=f"<b>{acc * 100:.0f}%</b>", x=0.5, y=0.5, showarrow=False, font=dict(size=22))])
+                              annotations=[dict(text=f"<b>{acc * 100:.1f}%</b>", x=0.5, y=0.5, showarrow=False, font=dict(size=22))])
             st.plotly_chart(fig, key="admin-acc")
-            st.caption("Walking-load estimate agrees with the footprint class (each person predicted from the others).")
+            st.markdown(f"<div class='dist-row'><span>Macro F1-score</span><b>{res['mean']['f1']:.3f}</b></div>"
+                        f"<div class='dist-row'><span>Unilateral recall</span><b>{res['per_class']['Unilateral']['recall']:.3f}</b></div>",
+                        unsafe_allow_html=True)
+            st.caption("Classification accuracy of the Random Forest model using walking-pressure and demographic features, "
+                       "evaluated through nested cross-validation.")
 
     with st.container(border=True):
-        card_title("Participant records")
-        with st.container(key="rec_top"): 
+        card_title("Participant Records")
+        with st.container(key="rec_top"):  # the key lets app.css keep the two buttons next to each other
             top = st.columns([10, 1, 2], gap="small")
-        search = top[0].text_input("Search", label_visibility="collapsed", 
-                                   placeholder="Search by ID, date, classification or sex, then press Enter")
-        top[1].button(":material/search:", key="rec_search_btn", help="Search")
+        search = top[0].text_input("Search", label_visibility="collapsed",
+                                   placeholder="Search by participant ID, date, classification or sex")
+        top[1].button(":material/search:", key="rec_search_btn", help="Search")  # clicking it applies the typed text
         view = df.copy()
         view["Classification"] = view["participant_class"].fillna("not labelled").map(class_label)
+        view["Date"] = view["exam_date"].map(_show_date)
         query = search.strip().lower()
         if query:
-            searchable = (view["participant_id"].astype(str) + " " + view["exam_date"].astype(str) + " "
+            searchable = (view["participant_id"].astype(str) + " " + view["Date"] + " "
                           + view["Classification"].str.lower() + " " + view["sex"].fillna("").astype(str).str.lower())
             view = view[searchable.str.lower().str.contains(query, regex=False)]
-        out = view[["participant_id", "exam_date", "Classification", "sex", "age_years", "bmi", "mid_L", "mid_R"]].rename(columns={
-            "participant_id": "User ID", "exam_date": "Date", "sex": "Sex", "age_years": "Age", "bmi": "BMI",
-            "mid_L": "Left midfoot %", "mid_R": "Right midfoot %"}).round(1)
-        top[2].download_button("Export CSV", out.to_csv(index=False), "participants_overview.csv", "text/csv")
+        out = view[["participant_id", "Date", "Classification", "sex", "age_years", "bmi", "mid_L", "mid_R"]].rename(columns={
+            "participant_id": "Participant ID", "Date": "Assessment Date", "Classification": "Arch Index-Based Classification",
+            "sex": "Sex", "age_years": "Age (years)", "bmi": "BMI (kg/m²)",
+            "mid_L": "Left Midfoot Load (%)", "mid_R": "Right Midfoot Load (%)"}).round(1)
+        top[2].download_button("Export CSV", out.to_csv(index=False), "participants_overview.csv", "text/csv", width="stretch")
         per_page = 8
         pages = max(1, int(np.ceil(len(out) / per_page)))
-        if st.session_state.get("admin_pg", 1) > pages:
-            st.session_state["admin_pg"] = 1  # a new search can leave fewer pages than the page we were on
-        pg = st.number_input("Page", 1, pages, 1, key="admin_pg") if pages > 1 else 1
+        pg = min(max(st.session_state.get("admin_pg", 1), 1), pages)  # a new search can leave fewer pages
+        st.session_state["admin_pg"] = pg
         if out.empty:
             st.info("No participants match your search.")
         chunk = out.iloc[(pg - 1) * per_page: pg * per_page]
-        head = st.columns([1, 1.4, 2, 1.2])
-        for h, t in zip(head, ["User ID", "Date", "Classification", "Action"]):
-            h.markdown(f"**{t}**")
-        for _, r in chunk.iterrows():
-            c = st.columns([1, 1.4, 2, 1.2])
-            c[0].write(int(r["User ID"]))
-            c[1].write(r["Date"])
-            c[2].write(r["Classification"])
-            c[3].button("View scan", key=f"scan{int(r['User ID'])}", on_click=go_report, args=(int(r["User ID"]),))
-        st.caption(f"{len(out)} participants · page {pg} of {pages}")
+        widths = [1, 1.4, 2.4, 1.2]
+        with st.container(key="rec_rows"):
+            head = st.columns(widths)
+            for h, t in zip(head, ["Participant ID", "Assessment Date", "Arch Index-Based Classification", "Action"]):
+                h.markdown(f"**{t}**")
+            for _, r in chunk.iterrows():
+                pid = int(r["Participant ID"])
+                with st.container(key=f"recrow_{pid}"):
+                    cc = st.columns(widths)
+                    cc[0].markdown(str(pid))
+                    cc[1].markdown(r["Assessment Date"])
+                    cc[2].markdown(r["Arch Index-Based Classification"])
+                    cc[3].button("View Report", key=f"scan{pid}", on_click=go_report, args=(pid,))
+        with st.container(key="rec_pager"):
+            foot = st.columns([6, 0.6, 1.4, 0.6], vertical_alignment="center")
+        foot[0].caption(f"{len(out)} participants")
+        foot[1].button(":material/chevron_left:", key="pg_prev", disabled=pg <= 1, on_click=_set_page, args=(pg - 1,), help="Previous page")
+        foot[2].markdown(f"<div style='text-align:center'>{pg} of {pages}</div>", unsafe_allow_html=True)
+        foot[3].button(":material/chevron_right:", key="pg_next", disabled=pg >= pages, on_click=_set_page, args=(pg + 1,), help="Next page")

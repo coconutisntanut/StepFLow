@@ -199,3 +199,17 @@ section[data-testid="stSidebar"] .stButton > button {
 .st-key-sb_bottom .stButton > button {
     padding: .5rem .6rem;
 }
+
+/* Sidebar text size (menu buttons, name, heading, dark mode switch, filters) */
+section[data-testid="stSidebar"] .stButton > button p,
+section[data-testid="stSidebar"] label p {
+    font-size: 1.15rem;
+}
+
+section[data-testid="stSidebar"] .sf-name {
+    font-size: 1.15rem;
+}
+
+section[data-testid="stSidebar"] .sf-label {
+    font-size: 1rem;
+}

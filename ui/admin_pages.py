@@ -392,18 +392,26 @@ def page_admin():
     with st.container(border=True):
         card_title("Participant records")
         top = st.columns([3, 1])
-        search = top[0].text_input("Search by ID", label_visibility="collapsed", placeholder="Search by participant ID")
+        search = top[0].text_input("Search", label_visibility="collapsed", 
+                                   placeholder="Search by ID, date, classification or sex, then press Enter")
         view = df.copy()
         view["Classification"] = view["participant_class"].fillna("not labelled").map(cap)
-        if search.strip():
-            view = view[view["participant_id"].astype(str).str.contains(search.strip())]
+        query = search.strip().lower()
+        if query:
+            searchable = (view["participant_id"].astype(str) + " " + view["exam_date"].astype(str) + " "
+                          + view["Classification"].str.lower() + " " + view["sex"].fillna("").astype(str).str.lower())
+            view = view[searchable.str.lower().str.contains(query, regex=False)]
         out = view[["participant_id", "exam_date", "Classification", "sex", "age_years", "bmi", "mid_L", "mid_R"]].rename(columns={
             "participant_id": "User ID", "exam_date": "Date", "sex": "Sex", "age_years": "Age", "bmi": "BMI",
             "mid_L": "Left midfoot %", "mid_R": "Right midfoot %"}).round(1)
         top[1].download_button("Export CSV", out.to_csv(index=False), "participants_overview.csv", "text/csv")
         per_page = 8
         pages = max(1, int(np.ceil(len(out) / per_page)))
+        if st.session_state.get("admin_pg", 1) > pages:
+            st.session_state["admin_pg"] = 1  # a new search can leave fewer pages than the page we were on
         pg = st.number_input("Page", 1, pages, 1, key="admin_pg") if pages > 1 else 1
+        if out.empty:
+            st.info("No participants match your search.")
         chunk = out.iloc[(pg - 1) * per_page: pg * per_page]
         head = st.columns([1, 1.4, 2, 1.2])
         for h, t in zip(head, ["User ID", "Date", "Classification", "Action"]):

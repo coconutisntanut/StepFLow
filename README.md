@@ -32,8 +32,6 @@ python -m pip install -r requirements.txt
 python -m streamlit run main.py
 ```
 
-Open the address that Streamlit prints (usually http://localhost:8501).
-
 1. Click **Create An Account**. Leave the staff code empty for a participant account.
 2. To create an administrator, enter the staff code `STEPFLOW-STAFF` when signing up (change it with the `STEPFLOW_STAFF_CODE` environment variable).
 3. Participants upload their three CSV files (left walk, right walk, standing scan) on **My Result**.
@@ -48,6 +46,3 @@ python -m backend.train
 
 This runs nested cross-validation (5 folds x 5 repeats) for four classifiers on two feature sets, stores the results in the `evaluations` table and saves the final model.
 
-## Data
-
-Arch Index labels come from the data collection and processing done with Fair. Each participant has an anonymous number. Please keep this repository private, because the data come from a study with ethics approval 2026/REC/FET-SEC 0015.

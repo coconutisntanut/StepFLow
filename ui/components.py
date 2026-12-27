@@ -10,13 +10,55 @@ from backend.analysis import ai_class, build_check, estimate_ai, plain_words
 from backend.data import explain_flags, get_timeline, has_data, stamp
 from config import LEFT_COLOR, RIGHT_COLOR, ZONE_COLORS
 
+CLASS_LABELS = {
+    "normal": "Normal",
+    "unilateral flat (L)": "Left Unilateral Flat Foot",
+    "unilateral flat (R)": "Right Unilateral Flat Foot",
+    "bilateral flat": "Bilateral Flat Foot",
+    "bilateral high": "Bilateral High Arch",
+    "unilateral high (L)": "Left Unilateral High Arch",
+    "unilateral high (R)": "Right Unilateral High Arch",
+}
+
+COLUMN_LABELS = {"participant_class": "Arch Index-Based Classification", "any_borderline": "Borderline Arch Index"}
+for _s, _side in (("L", "Left"), ("R", "Right")):
+    COLUMN_LABELS.update({
+        f"{_s}_arch_index": f"{_side} Arch Index",
+        f"{_s}_class": f"{_side} Arch Type",
+        f"{_s}_borderline": f"{_side} Borderline Status",
+        f"{_s}_cut_toward_heel": f"{_side} AI (Heelward Toe Cut)",
+        f"{_s}_cut_toward_toes": f"{_side} AI (Toeward Toe Cut)",
+        f"{_s}_file": f"{_side} Foot File",
+    })
+
+
 def cap(v):
     """Makes the first letter of a text capital ("normal" -> "Normal"). Anything else is returned unchanged."""
     return v[:1].upper() + v[1:] if isinstance(v, str) else v
 
 
+def class_label(v):
+    """The Arch Index-based class in words an administrator reads ("unilateral flat (L)" -> "Left Unilateral Flat Foot")."""
+    return CLASS_LABELS.get(v, cap(v)) if isinstance(v, str) else v
+
+ARCH_TYPE = {"flat": "Flat Foot", "normal": "Normal Arch", "high": "High Arch"}
+AI_COLS = {f"{s}_{k}" for s in "LR" for k in ("arch_index", "cut_toward_heel", "cut_toward_toes")}
+
+def arch_type(v):
+    """One foot's Arch Index type in words ("flat" -> "Flat Foot")."""
+    return ARCH_TYPE.get(v, cap(v)) if isinstance(v, str) else v
+
+def ai3(v):
+    """Shows an Arch Index value with three decimals (0.24 -> "0.240"). Only the text on screen changes."""
+    try:
+        return f"{float(v):.3f}"
+    except (TypeError, ValueError):
+        return v
+    
 def tidy_name(c) -> str:
-    """Turns a column name like L_arch_index into "Left arch index"."""
+    """Turns a column name like L_arch_index into "Left Arch Index"."""
+    if c in COLUMN_LABELS:
+        return COLUMN_LABELS[c]
     c = str(c)
     if c.startswith("L_"):
         c = "Left " + c[2:]
@@ -26,8 +68,15 @@ def tidy_name(c) -> str:
 
 
 def tidy(df: pd.DataFrame) -> pd.DataFrame:
-    """Makes a table readable on screen: capital letters in the headings and in the text values."""
+    """Makes a table readable on screen: clear headings and capital letters in the text values."""
     out = df.copy()
+    if "participant_class" in out.columns:
+        out["participant_class"] = out["participant_class"].map(class_label)
+    for c in ("L_class", "R_class"):
+        if c in out.columns:
+            out[c] = out[c].map(arch_type)
+    for c in AI_COLS & set(out.columns):
+        out[c] = out[c].map(lambda v: "" if v == "" or pd.isna(v) else ai3(v))
     out.columns = [tidy_name(c) for c in out.columns]
     for c in out.columns:
         if out[c].dtype == object:
@@ -76,7 +125,8 @@ def render_report(row: dict, cohort: pd.DataFrame | None, labels_row: pd.Series 
         show = labels_row.drop(labels=["participant_id"], errors="ignore")
         table = show.fillna("").astype(str).to_frame("Value")
         table.index = [tidy_name(i) for i in table.index]
-        table["Value"] = table["Value"].map(cap)
+        table["Value"] = [class_label(v) if k == "participant_class" else arch_type(v) if k in ("L_class", "R_class")
+                          else ai3(v) if k in AI_COLS and v != "" else cap(v) for k, v in zip(show.index, table["Value"])]
         st.dataframe(table, width="stretch")
         model = build_check(stamp(), stamp()) if has_data() else None
         if model is not None:

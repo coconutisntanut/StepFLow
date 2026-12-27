@@ -1,0 +1,201 @@
+html {
+    font-size: 106.25% !important;
+}
+
+/* password eye: crossed eye = hidden, open eye = visible */
+
+button[aria-label="Show password"] [data-testid="stIconMaterial"] {
+    font-size: 0 !important;
+}
+
+button[aria-label="Show password"] [data-testid="stIconMaterial"]::before {
+    content: "visibility_off";
+    font-size: 20px;
+}
+
+button[aria-label="Hide password"] [data-testid="stIconMaterial"] {
+    font-size: 0 !important;
+}
+
+button[aria-label="Hide password"] [data-testid="stIconMaterial"]::before {
+    content: "visibility";
+    font-size: 20px;
+}
+
+.block-container {
+    padding-top: 2rem;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 14px;
+    background: #fafafa;
+}
+
+.big-result {
+    font-size: 1.7rem;
+    font-weight: 650;
+    line-height: 1.2;
+    margin: .2rem 0 .6rem 0;
+}
+
+.card-title {
+    font-weight: 650;
+    font-size: 0.95rem;
+    color: #3e4c59;
+    margin-bottom: .3rem;
+}
+
+/* sidebar */
+
+section[data-testid="stSidebar"] {
+    background: #ffffff;
+    border-right: 1px solid #eceef5;
+}
+
+.sf-brand {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    font-weight: 750;
+    font-size: 1.25rem;
+    color: NAVY;
+    margin: .2rem 0 1.2rem 0;
+}
+
+.sf-logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: linear-gradient(135deg,NAVY,#4f6bed);
+    display: inline-block;
+}
+
+.sf-label {
+    font-size: .9rem;
+    font-weight: 600;
+    color: #8b93a7;
+    margin: .2rem 0 .4rem .3rem;
+}
+
+.sf-user {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding: .55rem .6rem;
+    background: #f4f6fb;
+    border-radius: 12px;
+    margin: 1rem 0 .5rem 0;
+}
+
+.sf-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: NAVY;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 650;
+}
+
+.sf-user small {
+    color: #8b93a7;
+    display: block;
+    line-height: 1.1;
+}
+
+section[data-testid="stSidebar"] .stButton > button {
+    justify-content: flex-start;
+    width: 100%;
+    border: none;
+    border-radius: 10px;
+    padding: .5rem .8rem;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+section[data-testid="stSidebar"] .stButton > button[kind="secondary"] {
+    background: transparent;
+    color: #3b4256;
+}
+
+section[data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover {
+    background: #f1f3fa;
+    color: NAVY;
+}
+
+section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
+    background: #eef0f8;
+    color: NAVY;
+    font-weight: 650;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+    padding-bottom: 7.5rem;
+}
+
+.sf-swoosh-side {
+    align-items: flex-start !important;
+    margin: 0 0 1rem 0 !important;
+}
+
+.sf-swoosh-side svg {
+    margin-left: -.2rem;
+}
+
+.sf-swoosh {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.sf-sidehead {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin: .2rem 0 1.3rem .1rem;
+}
+
+.sf-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #e6e8f0;
+    color: #3b4256;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 650;
+    font-size: .85rem;
+}
+
+.sf-name {
+    font-weight: 600;
+    color: #1b2437;
+}
+
+section[data-testid="stSidebar"] .stButton > button > div {
+    justify-content: flex-start !important;
+    gap: .7rem;
+}
+
+section[data-testid="stSidebar"] .stButton > button {
+    font-size: 1rem;
+    padding: .55rem .8rem;
+}
+
+.st-key-sb_bottom {
+    position: fixed !important;
+    left: 0;
+    bottom: 0;
+    width: 300px !important;
+    padding: .7rem 1rem .8rem 1.9rem;
+    background: #fff;
+    z-index: 50;
+    border-top: 1px solid #eceef5;
+}
+
+.st-key-sb_bottom .stButton > button {
+    padding: .5rem .6rem;
+}

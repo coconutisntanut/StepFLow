@@ -46,12 +46,16 @@ def page_cohort():
     view = df[df["sex"].isin(pick_sex) & df["age_years"].between(*age) & df["bmi"].between(*bmi)]
 
     c = st.columns(4)
-    c[0].metric("Participants Displayed", f"{len(view)} of {len(df)}")
-    c[1].metric("Median Midfoot Load", f"{view['mid_avg'].median():.1f}%" if len(view) else "-",
-                help="Average of the left and right foot, per person")
-    c[2].metric(f"Median Midfoot Load Asymmetry", f"{view['mid_gap'].median():.1f} pp" if len(view) else "-",
-                help="Median absolute difference between the left and right midfoot load percentages across the displayed participants, expressed in percentage points (pp).")
-    c[3].metric("Records Flagged for Review", int(view["needs_review"].sum()), help="Participants with a warning on their recording")
+    with c[0].container(border=True, height=135):
+        st.metric("Participants Displayed", f"{len(view)} of {len(df)}")
+    with c[1].container(border=True, height=135):
+        st.metric("Median Midfoot Load", f"{view['mid_avg'].median():.1f}%" if len(view) else "-",
+                  help="Average of the left and right foot, per person")
+    with c[2].container(border=True, height=135):
+        st.metric("Median Midfoot Load Asymmetry", f"{view['mid_gap'].median():.1f} pp" if len(view) else "-",
+                  help="Median absolute difference between the left and right midfoot load percentages across the displayed participants, expressed in percentage points (pp).")
+    with c[3].container(border=True, height=135):
+        st.metric("Records Flagged for Review", int(view["needs_review"].sum()), help="Participants with a warning on their recording")
 
     if view.empty:
         st.warning("No participants match these filters.")
@@ -65,7 +69,8 @@ def page_cohort():
                        labels={"v": "Midfoot Load (%)"})
     fig.update_layout(title="Midfoot Load Distribution", height=360,
                       margin=dict(l=0, r=0, t=50, b=0), yaxis_title="Number of feet", legend_title=None)
-    left.plotly_chart(fig, key="hist")
+    with left.container(border=True, height=490):
+        st.plotly_chart(fig, key="hist")
 
     lim = float(np.ceil(max(view["mid_L"].max(), view["mid_R"].max()) / 5) * 5) + 2
     fig = px.scatter(view, x="mid_L", y="mid_R", hover_name="participant_id",
@@ -75,36 +80,40 @@ def page_cohort():
                              hoverinfo="skip", showlegend=False))
     fig.update_layout(title="Left–Right Midfoot Load Comparison", height=360,
                       margin=dict(l=0, r=0, t=50, b=0), showlegend=False, xaxis=dict(range=[0, lim]), yaxis=dict(range=[0, lim]))
-    right.plotly_chart(fig, key="scatter-lr")
-    right.caption("Points further from the diagonal line indicate greater differences in midfoot loading between the left and right feet.")
+    with right.container(border=True, height=490):
+        st.plotly_chart(fig, key="scatter-lr")
+        st.caption("Points further from the diagonal line indicate greater differences in midfoot loading between the left and right feet.")
 
     left, right = st.columns(2)
     fig = px.scatter(view, x="bmi", y="mid_avg", hover_name="participant_id", color_discrete_sequence=["#486581"],
                      labels={"bmi": "BMI (kg/m²)", "mid_avg": "Average midfoot load (%)"})
     fig.update_layout(title="Relationship Between BMI and Midfoot Load", height=340, margin=dict(l=0, r=0, t=50, b=0))
-    left.plotly_chart(fig, key="scatter-bmi")
+    left_card = left.container(border=True, height=500)
+    left_card.plotly_chart(fig, key="scatter-bmi")
     if len(view) > 4:
         r = view["bmi"].corr(view["mid_avg"])
         strength = "weak" if abs(r) < 0.3 else ("moderate" if abs(r) < 0.6 else "strong")
         direction = "positive" if r >= 0 else "negative"
-        left.caption(f"A {strength} {direction} correlation (r = {r:.2f}) was observed between BMI and average midfoot load within this cohort. "
-                     "Participants with a higher BMI tended to show greater midfoot loading. However, this association does not imply causation.")
-    with right:
-        st.markdown("**Individual Participant Report**")
+        left_card.caption(f"A {strength} {direction} correlation (r = {r:.2f}) was observed between BMI and average midfoot load within this cohort. "
+                          "Participants with a higher BMI tended to show greater midfoot loading. However, this association does not imply causation.")
+
+    with right.container(border=True, height=500):
+        card_title("Individual Participant Report")
         pid = st.selectbox("Participant", view["participant_id"].astype(int).tolist(), label_visibility="collapsed")
-        st.button("View report", on_click=go_report, args=(pid,), type="primary")
+        st.button("View Report", on_click=go_report, args=(pid,), type="primary")
         st.caption("Refer to the participant table below to identify the corresponding participant ID.")
 
-    st.markdown("#### Participant Records")
-    overview = view[["participant_id", "sex", "age_years", "bmi", "mid_L", "mid_R", "mid_gap", "participant_class",
-                     "any_borderline", "needs_review"]].rename(columns={
-        "participant_id": "Participant ID", "sex": "Sex", "age_years": "Age (years)", "bmi": "BMI (kg/m²)",
-        "mid_L": "Left Midfoot Load (%)", "mid_R": "Right Midfoot Load (%)", "mid_gap": "Midfoot Load Asymmetry (pp)",
-        "needs_review": "Data Quality Flag"})
-    st.dataframe(tidy(overview.round(1)), hide_index=True)
-    st.caption("Classifications are derived from the Arch Index of each foot and retain detailed arch-type information "
-               "beyond the three-class screening model.")
-    
+    with st.container(border=True):
+        card_title("Participant Records")
+        overview = view[["participant_id", "sex", "age_years", "bmi", "mid_L", "mid_R", "mid_gap", "participant_class",
+                         "any_borderline", "needs_review"]].rename(columns={
+            "participant_id": "Participant ID", "sex": "Sex", "age_years": "Age (years)", "bmi": "BMI (kg/m²)",
+            "mid_L": "Left Midfoot Load (%)", "mid_R": "Right Midfoot Load (%)", "mid_gap": "Midfoot Load Asymmetry (pp)",
+            "needs_review": "Data Quality Flag"})
+        st.dataframe(tidy(overview.round(1)), hide_index=True)
+        st.caption("Classifications are derived from the Arch Index of each foot and retain detailed arch-type information "
+                   "beyond the three-class screening model.")
+
     if labels is not None:
         arch_cols = ["participant_id"] + [f"{s}_{k}" for s in "LR"
                                          for k in ("arch_index", "class", "borderline", "cut_toward_heel", "cut_toward_toes")]
@@ -120,6 +129,8 @@ def page_cohort():
                 "Right Foot File": "Right Foot CSV File", "Note": "Assessment Notes"})
             st.dataframe(rec, hide_index=True)
 
+    st.divider()
+    st.markdown("#### Administration")
     with st.expander("Rebuild Participant Records"):
         st.caption("Reprocess all participant CSV files in the data directory and rebuild the corresponding database records.")
         st.warning("**Warning:** Participant records added through Data Upload that are not present in the data directory "

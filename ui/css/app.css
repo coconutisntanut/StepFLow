@@ -213,3 +213,77 @@ section[data-testid="stSidebar"] .sf-name {
 section[data-testid="stSidebar"] .sf-label {
     font-size: 1rem;
 }
+
+
+/* Participant records: search box takes the free space, the two buttons stay small and side by side */
+.st-key-rec_top [data-testid="stHorizontalBlock"] {
+    gap: .5rem;
+}
+
+.st-key-rec_top [data-testid="stColumn"]:first-child {
+    flex: 1 1 auto !important;
+}
+
+.st-key-rec_top [data-testid="stColumn"]:not(:first-child) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+}
+
+/* cards on the Cohort Overview */
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+    padding: .4rem .5rem;
+}
+
+[data-testid="stMetricLabel"],
+[data-testid="stMetricLabel"] *,
+[data-testid="stMetricLabel"] .stMarkdownEllipsis,
+[data-testid="stMetricLabel"] .stMarkdownEllipsis p {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+
+/* Overview: class distribution bars and small label/value rows */
+.dist-row {
+    display: flex;
+    justify-content: space-between;
+    margin-top: .8rem;
+    font-size: 1rem;
+}
+
+.dist-track {
+    height: 10px;
+    border-radius: 6px;
+    background: rgba(128, 128, 128, .18);
+    margin: .25rem 0 .6rem 0;
+}
+
+.dist-fill {
+    height: 100%;
+    border-radius: 6px;
+}
+
+/* Participant records: tight rows with a thin divider */
+.st-key-rec_rows [data-testid="stVerticalBlock"] {
+    gap: 0;
+}
+
+[class*="st-key-recrow_"] {
+    border-top: 1px solid #e2e8f0;
+    padding: .2rem 0;
+}
+
+[class*="st-key-recrow_"] [data-testid="stHorizontalBlock"] {
+    align-items: center;
+}
+
+[class*="st-key-recrow_"] p {
+    margin: 0;
+}
+
+.st-key-rec_pager [data-testid="stColumn"] {
+    min-width: 0 !important;
+}

@@ -150,7 +150,7 @@ def _save_theme():
 def sidebar(pages: dict, role_label: str) -> None:
     from ui.theme import is_dark
     u = current_user()
-    logo = SWOOSH.replace("width='250' height='92'", "width='170' height='62'").replace("sf-swoosh", "sf-swoosh sf-swoosh-side")
+    logo = SWOOSH.replace("<svg width='250' height='92'", "<svg width='170' height='62'").replace("sf-swoosh", "sf-swoosh sf-swoosh-side")
     if is_dark():
         logo = logo.replace("#1b2f6e", "#d6ddff")
     with st.sidebar:

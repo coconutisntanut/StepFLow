@@ -14,15 +14,15 @@ from backend import db
 from backend.model import CLASSES, CONFIGS
 from backend.data import (build_maps, build_maps_cached, has_data, has_labels, load_cohort, load_labels, raw_files_index,
                           rebuild_cohort, stamp)
-from config import CLASS_COLORS, FLAT_AI, GAP_POINTS, HIGH_AI, LEFT_COLOR, RIGHT_COLOR
+from config import CLASS_COLORS, FLAT_AI, HIGH_AI, LEFT_COLOR, RIGHT_COLOR
 from ui.auth_pages import require_role
-from ui.components import card_title, cap, go_report, render_report, tidy
+from ui.components import card_title, class_label, go_report, render_report, tidy
 
 
 def page_cohort():
     if not require_role("admin"):
         return
-    st.title("Cohort dashboard")
+    st.title("Cohort Overview")
     df = load_cohort()
     if df is None:
         st.info("No participant data in the database yet. If your participant folders are here, build it now.")
@@ -46,12 +46,12 @@ def page_cohort():
     view = df[df["sex"].isin(pick_sex) & df["age_years"].between(*age) & df["bmi"].between(*bmi)]
 
     c = st.columns(4)
-    c[0].metric("Participants shown", f"{len(view)} of {len(df)}")
-    c[1].metric("Median midfoot load", f"{view['mid_avg'].median():.1f}%" if len(view) else "-",
+    c[0].metric("Participants Displayed", f"{len(view)} of {len(df)}")
+    c[1].metric("Median Midfoot Load", f"{view['mid_avg'].median():.1f}%" if len(view) else "-",
                 help="Average of the left and right foot, per person")
-    c[2].metric(f"Feet differ by {GAP_POINTS}+ points", int((view["mid_gap"] >= GAP_POINTS).sum()),
-                help="Left and right midfoot load differ by at least this many percentage points")
-    c[3].metric("Need review", int(view["needs_review"].sum()), help="Participants with a warning on their recording")
+    c[2].metric(f"Median Midfoot Load Asymmetry", f"{view['mid_gap'].median():.1f} pp" if len(view) else "-",
+                help="Median absolute difference between the left and right midfoot load percentages across the displayed participants, expressed in percentage points (pp).")
+    c[3].metric("Records Flagged for Review", int(view["needs_review"].sum()), help="Participants with a warning on their recording")
 
     if view.empty:
         st.warning("No participants match these filters.")
@@ -62,53 +62,73 @@ def page_cohort():
                       view[["participant_id", "mid_R"]].rename(columns={"mid_R": "v"}).assign(Foot="Right")])
     fig = px.histogram(long, x="v", color="Foot", barmode="group", nbins=16,
                        color_discrete_map={"Left": LEFT_COLOR, "Right": RIGHT_COLOR},
-                       labels={"v": "Midfoot share of load (%)"})
-    fig.update_layout(title="How much load goes through the middle of the foot", height=360,
+                       labels={"v": "Midfoot Load (%)"})
+    fig.update_layout(title="Midfoot Load Distribution", height=360,
                       margin=dict(l=0, r=0, t=50, b=0), yaxis_title="Number of feet", legend_title=None)
     left.plotly_chart(fig, key="hist")
 
     lim = float(np.ceil(max(view["mid_L"].max(), view["mid_R"].max()) / 5) * 5) + 2
     fig = px.scatter(view, x="mid_L", y="mid_R", hover_name="participant_id",
-                     color=np.where(view["mid_gap"] >= GAP_POINTS, f"{GAP_POINTS}+ points apart", "Similar"),
-                     color_discrete_map={f"{GAP_POINTS}+ points apart": RIGHT_COLOR, "Similar": "#9aa5b1"},
+                     color_discrete_sequence=["#486581"],
                      labels={"mid_L": "Left foot midfoot load (%)", "mid_R": "Right foot midfoot load (%)"})
     fig.add_trace(go.Scatter(x=[0, lim], y=[0, lim], mode="lines", line=dict(color="#cbd2d9", dash="dash"),
                              hoverinfo="skip", showlegend=False))
-    fig.update_layout(title="Left vs right foot (dots far from the line = feet differ)", height=360,
-                      margin=dict(l=0, r=0, t=50, b=0), legend_title=None, xaxis=dict(range=[0, lim]), yaxis=dict(range=[0, lim]))
+    fig.update_layout(title="Left–Right Midfoot Load Comparison", height=360,
+                      margin=dict(l=0, r=0, t=50, b=0), showlegend=False, xaxis=dict(range=[0, lim]), yaxis=dict(range=[0, lim]))
     right.plotly_chart(fig, key="scatter-lr")
+    right.caption("Points further from the diagonal line indicate greater differences in midfoot loading between the left and right feet.")
 
     left, right = st.columns(2)
     fig = px.scatter(view, x="bmi", y="mid_avg", hover_name="participant_id", color_discrete_sequence=["#486581"],
-                     labels={"bmi": "BMI", "mid_avg": "Average midfoot load (%)"})
-    fig.update_layout(title="Midfoot load and BMI", height=340, margin=dict(l=0, r=0, t=50, b=0))
+                     labels={"bmi": "BMI (kg/m²)", "mid_avg": "Average midfoot load (%)"})
+    fig.update_layout(title="Relationship Between BMI and Midfoot Load", height=340, margin=dict(l=0, r=0, t=50, b=0))
     left.plotly_chart(fig, key="scatter-bmi")
     if len(view) > 4:
-        left.caption(f"Correlation between BMI and midfoot load in this group: {view['bmi'].corr(view['mid_avg']):.2f}. "
-                     "Heavier people tend to load the middle of the foot more, so body weight can blur the arch signal.")
-
+        r = view["bmi"].corr(view["mid_avg"])
+        strength = "weak" if abs(r) < 0.3 else ("moderate" if abs(r) < 0.6 else "strong")
+        direction = "positive" if r >= 0 else "negative"
+        left.caption(f"A {strength} {direction} correlation (r = {r:.2f}) was observed between BMI and average midfoot load within this cohort. "
+                     "Participants with a higher BMI tended to show greater midfoot loading. However, this association does not imply causation.")
     with right:
-        st.markdown("**Open one participant**")
+        st.markdown("**Individual Participant Report**")
         pid = st.selectbox("Participant", view["participant_id"].astype(int).tolist(), label_visibility="collapsed")
-        st.button("Open report", on_click=go_report, args=(pid,), type="primary")
-        st.caption("Or open the table below and note the ID.")
+        st.button("View report", on_click=go_report, args=(pid,), type="primary")
+        st.caption("Refer to the participant table below to identify the corresponding participant ID.")
 
-    st.markdown("#### All participants")
-    table = view[["participant_id", "sex", "age_years", "bmi", "mid_L", "mid_R", "mid_gap", "needs_review"]].rename(columns={
-        "participant_id": "ID", "sex": "Sex", "age_years": "Age", "bmi": "BMI", "mid_L": "Left midfoot %",
-        "mid_R": "Right midfoot %", "mid_gap": "Left-right gap", "needs_review": "Needs review"})
+    st.markdown("#### Participant Records")
+    overview = view[["participant_id", "sex", "age_years", "bmi", "mid_L", "mid_R", "mid_gap", "participant_class",
+                     "any_borderline", "needs_review"]].rename(columns={
+        "participant_id": "Participant ID", "sex": "Sex", "age_years": "Age (years)", "bmi": "BMI (kg/m²)",
+        "mid_L": "Left Midfoot Load (%)", "mid_R": "Right Midfoot Load (%)", "mid_gap": "Midfoot Load Asymmetry (pp)",
+        "needs_review": "Data Quality Flag"})
+    st.dataframe(tidy(overview.round(1)), hide_index=True)
+    st.caption("Classifications are derived from the Arch Index of each foot and retain detailed arch-type information "
+               "beyond the three-class screening model.")
+    
     if labels is not None:
-        extra = [c for c in labels.columns if c != "participant_id" and c in view.columns]
-        shown = view[extra].astype(object).where(view[extra].notna(), "")
-        table = table.join(shown)
-    st.dataframe(tidy(table.round(1)), hide_index=True)
+        arch_cols = ["participant_id"] + [f"{s}_{k}" for s in "LR"
+                                         for k in ("arch_index", "class", "borderline", "cut_toward_heel", "cut_toward_toes")]
+        with st.expander("Detailed Arch Index Analysis"):
+            detail = view[[c for c in arch_cols if c in view.columns]].astype(object)
+            st.dataframe(tidy(detail.where(detail.notna(), "")).rename(columns={"Participant id": "Participant ID"}), hide_index=True)
+        with st.expander("Source Files and Assessment Notes"):
+            st.caption("Original CSV filenames and assessment notes associated with each participant's foot measurements.")
+            rec_cols = [c for c in ["participant_id", "L_file", "R_file", "Note"] if c in view.columns]
+            rec = view[rec_cols].astype(object)
+            rec = tidy(rec.where(rec.notna(), "")).rename(columns={
+                "Participant id": "Participant ID", "Left Foot File": "Left Foot CSV File",
+                "Right Foot File": "Right Foot CSV File", "Note": "Assessment Notes"})
+            st.dataframe(rec, hide_index=True)
 
-    with st.expander("Rebuild the participant table from the files in this folder"):
-        st.caption("Use this after adding new participant folders. It re-reads every participant's CSV files.")
-        if st.button("Rebuild now"):
+    with st.expander("Rebuild Participant Records"):
+        st.caption("Reprocess all participant CSV files in the data directory and rebuild the corresponding database records.")
+        st.warning("**Warning:** Participant records added through Data Upload that are not present in the data directory "
+                   "will be overwritten or removed. User accounts, saved results and trained models will remain unchanged.")
+        sure = st.checkbox("I understand that existing participant records will be replaced", key="rebuild_ok")
+        if st.button("Rebuild Records", disabled=not sure):
             st.code(rebuild_cohort())
+            st.session_state["rebuild_ok"] = False
             st.rerun()
-
 
 def _run_training():
     from backend import train
@@ -391,11 +411,13 @@ def page_admin():
 
     with st.container(border=True):
         card_title("Participant records")
-        top = st.columns([3, 1])
+        with st.container(key="rec_top"): 
+            top = st.columns([10, 1, 2], gap="small")
         search = top[0].text_input("Search", label_visibility="collapsed", 
                                    placeholder="Search by ID, date, classification or sex, then press Enter")
+        top[1].button(":material/search:", key="rec_search_btn", help="Search")
         view = df.copy()
-        view["Classification"] = view["participant_class"].fillna("not labelled").map(cap)
+        view["Classification"] = view["participant_class"].fillna("not labelled").map(class_label)
         query = search.strip().lower()
         if query:
             searchable = (view["participant_id"].astype(str) + " " + view["exam_date"].astype(str) + " "
@@ -404,7 +426,7 @@ def page_admin():
         out = view[["participant_id", "exam_date", "Classification", "sex", "age_years", "bmi", "mid_L", "mid_R"]].rename(columns={
             "participant_id": "User ID", "exam_date": "Date", "sex": "Sex", "age_years": "Age", "bmi": "BMI",
             "mid_L": "Left midfoot %", "mid_R": "Right midfoot %"}).round(1)
-        top[1].download_button("Export CSV", out.to_csv(index=False), "participants_overview.csv", "text/csv")
+        top[2].download_button("Export CSV", out.to_csv(index=False), "participants_overview.csv", "text/csv")
         per_page = 8
         pages = max(1, int(np.ceil(len(out) / per_page)))
         if st.session_state.get("admin_pg", 1) > pages:

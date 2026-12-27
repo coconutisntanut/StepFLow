@@ -10,6 +10,29 @@ from backend.analysis import ai_class, build_check, estimate_ai, plain_words
 from backend.data import explain_flags, get_timeline, has_data, stamp
 from config import LEFT_COLOR, RIGHT_COLOR, ZONE_COLORS
 
+def cap(v):
+    """Makes the first letter of a text capital ("normal" -> "Normal"). Anything else is returned unchanged."""
+    return v[:1].upper() + v[1:] if isinstance(v, str) else v
+
+
+def tidy_name(c) -> str:
+    """Turns a column name like L_arch_index into "Left arch index"."""
+    c = str(c)
+    if c.startswith("L_"):
+        c = "Left " + c[2:]
+    elif c.startswith("R_"):
+        c = "Right " + c[2:]
+    return cap(c.replace("_", " "))
+
+
+def tidy(df: pd.DataFrame) -> pd.DataFrame:
+    """Makes a table readable on screen: capital letters in the headings and in the text values."""
+    out = df.copy()
+    out.columns = [tidy_name(c) for c in out.columns]
+    for c in out.columns:
+        if out[c].dtype == object:
+            out[c] = out[c].map(cap)
+    return out
 
 def show_maps(maps: dict, key: str):
     st.caption("Pressure at its peak during the step, as % of that file's own maximum. Toes at the top, heel at the bottom.")
@@ -51,7 +74,10 @@ def render_report(row: dict, cohort: pd.DataFrame | None, labels_row: pd.Series 
     if labels_row is not None:
         st.markdown("**Clinical result (from the arch index table)**")
         show = labels_row.drop(labels=["participant_id"], errors="ignore")
-        st.dataframe(show.fillna("").astype(str).to_frame("Value"), width="stretch")
+        table = show.fillna("").astype(str).to_frame("Value")
+        table.index = [tidy_name(i) for i in table.index]
+        table["Value"] = table["Value"].map(cap)
+        st.dataframe(table, width="stretch")
         model = build_check(stamp(), stamp()) if has_data() else None
         if model is not None:
             parts = []

@@ -4,6 +4,7 @@ from __future__ import annotations
 import streamlit as st
 from backend import auth, mailer
 from backend.data import load_cohort
+from ui.components import cap
 
 
 def current_user() -> dict | None:
@@ -103,7 +104,7 @@ def _forgot():
             if st.session_state.get("reset_demo_code"):
                 st.warning(f"Demo mode (email is not set up on this computer): your code is **{st.session_state['reset_demo_code']}**")
             with st.form("reset2", border=False):
-                code = st.text_input("6-digit code", placeholder="6-digit code")
+                code = st.text_input("Enter 6-digit code", placeholder="Enter 6-digit code")
                 pw = st.text_input("New password", type="password", placeholder="New password (8+ characters, letters and numbers)")
                 pw2 = st.text_input("Confirm new password", type="password", placeholder="Confirm new password")
                 go = st.form_submit_button("Change password", type="primary")
@@ -155,7 +156,7 @@ def sidebar(pages: dict, role_label: str) -> None:
         logo = logo.replace("#1b2f6e", "#d6ddff")
     with st.sidebar:
         st.markdown(logo + f"<div class='sf-sidehead'><div class='sf-avatar'>{u['username'][:1].upper()}</div>"
-                    f"<div class='sf-name'>{u['username']}</div></div><div class='sf-label'>Dashboards</div>", unsafe_allow_html=True)
+                    f"<div class='sf-name'>{u['username'][:1].upper() + u['username'][1:]}</div></div><div class='sf-label'>Dashboards</div>", unsafe_allow_html=True)
         for name in pages:
             if st.button(name, key=f"nav_{name}", icon=ICONS.get(name), type="primary" if st.session_state["page"] == name else "secondary"):
                 st.session_state["page"] = name
@@ -176,10 +177,10 @@ def page_users():
     st.caption(f"{len(rows)} accounts")
     for r in rows:
         c = st.columns([2.2, 2.6, 1.2, 1.4, 1.4, 1.3])
-        c[0].write(r["username"])
+        c[0].write(r["username"][:1].upper() + r["username"][1:])
         c[1].write(r["email"])
-        c[2].write(r["role"])
-        c[3].write("" if r["role"] == "admin" else ("not linked" if r["participant_id"] is None else f"Participant {r['participant_id']}"))
+        c[2].write(cap(r["role"]))
+        c[3].write("" if r["role"] == "admin" else ("Not linked" if r["participant_id"] is None else f"Participant {r['participant_id']}"))
         if c[4].button("Reset password", key=f"rp{r['id']}"):
             st.session_state["temp_pw"] = (r["email"], auth.reset_password(r["id"]))
         if r["id"] != me:

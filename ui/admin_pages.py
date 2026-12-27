@@ -16,7 +16,7 @@ from backend.data import (build_maps, build_maps_cached, has_data, has_labels, l
                           rebuild_cohort, stamp)
 from config import CLASS_COLORS, FLAT_AI, GAP_POINTS, HIGH_AI, LEFT_COLOR, RIGHT_COLOR
 from ui.auth_pages import require_role
-from ui.components import card_title, go_report, render_report
+from ui.components import card_title, cap, go_report, render_report, tidy
 
 
 def page_cohort():
@@ -101,7 +101,7 @@ def page_cohort():
         extra = [c for c in labels.columns if c != "participant_id" and c in view.columns]
         shown = view[extra].astype(object).where(view[extra].notna(), "")
         table = table.join(shown)
-    st.dataframe(table.round(1), hide_index=True)
+    st.dataframe(tidy(table.round(1)), hide_index=True)
 
     with st.expander("Rebuild the participant table from the files in this folder"):
         st.caption("Use this after adding new participant folders. It re-reads every participant's CSV files.")
@@ -342,8 +342,8 @@ def page_admin():
     with a.container(border=True, height=320):
         card_title("Total participants screened")
         st.markdown(f"<div class='big-result' style='font-size:3.2rem'>{len(df)}</div>", unsafe_allow_html=True)
-        st.caption(f"{int(df['needs_review'].sum())} with a recording warning · "
-                   f"{int(df['participant_class'].notna().sum())} with an arch index label")
+        st.caption(f"Recording warnings: {int(df['needs_review'].sum())} · "
+                   f"Arch Index labels: {int(df['participant_class'].notna().sum())}")
     with b.container(border=True, height=320):
         card_title("Average arch index by examination date")
         if chk is None:
@@ -394,7 +394,7 @@ def page_admin():
         top = st.columns([3, 1])
         search = top[0].text_input("Search by ID", label_visibility="collapsed", placeholder="Search by participant ID")
         view = df.copy()
-        view["Classification"] = view["participant_class"].fillna("not labelled")
+        view["Classification"] = view["participant_class"].fillna("not labelled").map(cap)
         if search.strip():
             view = view[view["participant_id"].astype(str).str.contains(search.strip())]
         out = view[["participant_id", "exam_date", "Classification", "sex", "age_years", "bmi", "mid_L", "mid_R"]].rename(columns={

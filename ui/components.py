@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from backend.analysis import ai_class, build_check, estimate_ai, plain_words
+from backend.analysis import build_check, estimate_ai
 from backend.data import explain_flags, get_timeline, has_data, stamp
 from config import LEFT_COLOR, RIGHT_COLOR, ZONE_COLORS
 
@@ -84,102 +84,165 @@ def tidy(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 def show_maps(maps: dict, key: str):
-    st.caption("Pressure at its peak during the step, as % of that file's own maximum. Toes at the top, heel at the bottom.")
+    st.caption("Pressure values are normalised to the maximum recorded pressure within each respective trial. "
+               "The toes are oriented at the top and the heel at the bottom. As each map is normalised independently, "
+               "colour intensities should not be interpreted as direct comparisons of absolute pressure between trials.")
     cols = st.columns(len(maps))
     for i, (title, arr) in enumerate(maps.items()):
         fig = px.imshow(arr, color_continuous_scale="Viridis", zmin=0, zmax=100, aspect="equal")
         fig.update_xaxes(visible=False)
         fig.update_yaxes(visible=False)
         fig.update_layout(title=dict(text=title, font=dict(size=14)), margin=dict(l=0, r=0, t=40, b=0),
-                          coloraxis_colorbar=dict(title="% of peak", thickness=10), height=420)
+                          coloraxis_colorbar=dict(title="Relative Pressure (%)", thickness=10), height=420)
         cols[i].plotly_chart(fig, key=f"{key}-map-{i}")
 
 
 def load_split_chart(row: dict, key: str):
     data = []
-    for side, label in (("L", "Left foot"), ("R", "Right foot")):
-        for z, zl in (("forefoot", "Front of foot"), ("midfoot", "Middle of foot (arch)"), ("rearfoot", "Heel")):
+    for side, label in (("L", "Left Foot"), ("R", "Right Foot")):
+        for z, zl in (("forefoot", "Forefoot"), ("midfoot", "Midfoot"), ("rearfoot", "Rearfoot")):
             v = row.get(f"{side}_{z}_load_pct")
             if v is not None and not pd.isna(v):
-                data.append({"Foot": label, "Part": zl, "Share of load (%)": float(v)})
+                data.append({"Foot": label, "Part": zl, "Regional Load (%)": float(v)})
     if not data:
         return
-    fig = px.bar(pd.DataFrame(data), x="Share of load (%)", y="Foot", color="Part", orientation="h",
-                 color_discrete_map=ZONE_COLORS, text=pd.DataFrame(data)["Share of load (%)"].round(1),
-                 category_orders={"Part": list(ZONE_COLORS), "Foot": ["Left foot", "Right foot"]})
+    fig = px.bar(pd.DataFrame(data), x="Regional Load (%)", y="Foot", color="Part", orientation="h",
+                 color_discrete_map=ZONE_COLORS, text=pd.DataFrame(data)["Regional Load (%)"].round(1).astype(str) + "%",
+                 category_orders={"Part": list(ZONE_COLORS), "Foot": ["Left Foot", "Right Foot"]})
     fig.update_layout(height=230, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.35, title=None),
                       xaxis=dict(range=[0, 100]), yaxis_title=None)
     fig.update_traces(textposition="inside", textfont_color="white")
     st.plotly_chart(fig, key=f"{key}-split")
 
 
+PERSON_ICON = ("<svg width='26' height='26' viewBox='0 0 24 24' fill='none' stroke='#152c70' stroke-width='1.8' stroke-linecap='round'>"
+               "<circle cx='12' cy='8' r='3.5'/><path d='M5 20c0-4 3-6 7-6s7 2 7 6'/></svg>")
+TYPE_COLORS = {"normal": "#1a7f37", "flat": "#c0392b", "high": "#b7791f"}
+
+
+def _val(v, fmt: str, unit: str = "") -> str:
+    return "Not recorded" if v is None or pd.isna(v) else format(float(v), fmt) + unit
+
+
+def profile_card(row: dict, pid: int):
+    sex = row.get("sex")
+    sex = "Not recorded" if sex is None or pd.isna(sex) else cap(str(sex))
+    items = [("Sex", sex), ("Age", _val(row.get("age_years"), ".1f", " yrs")), ("Height", _val(row.get("height_cm"), ".0f", " cm")),
+             ("Weight", _val(row.get("weight_kg"), ".1f", " kg")), ("BMI", _val(row.get("bmi"), ".1f"))]
+    grid = "".join(f"<div><span>{k}</span><b>{v}</b></div>" for k, v in items)
+    with st.container(border=True):
+        st.markdown(f"<div class='prof-head'><div class='prof-avatar'>{PERSON_ICON}</div>"
+                    f"<div><div class='prof-name'>Participant {pid}</div><div class='prof-sub'>Participant Profile</div></div></div>"
+                    f"<div class='prof-grid'>{grid}</div>", unsafe_allow_html=True)
+
+
+def arch_card(row: dict, labels_row: pd.Series):
+    with st.container(border=True):
+        card_title("Arch Index Assessment")
+        st.markdown(f"<div class='arch-label'>Arch Index-Based Classification</div>"
+                    f"<div class='arch-class'>{class_label(labels_row.get('participant_class'))}</div>", unsafe_allow_html=True)
+        cols = st.columns(2)
+        for col, side, name in ((cols[0], "L", "Left Foot"), (cols[1], "R", "Right Foot")):
+            ai, kind = labels_row.get(f"{side}_arch_index"), labels_row.get(f"{side}_class")
+            border = str(labels_row.get(f"{side}_borderline")).lower() == "yes"
+            col.markdown(f"<div class='arch-foot'><div class='arch-foot-name'>{name}</div><div class='arch-label'>Arch Index</div>"
+                         f"<div class='arch-value'>{_val(ai, '.3f')}</div>"
+                         f"<div class='arch-type' style='color:{TYPE_COLORS.get(kind, '#52606d')}'>{arch_type(kind)}</div>"
+                         f"<div class='arch-label'>{'Borderline classification' if border else 'No borderline classification'}</div></div>",
+                         unsafe_allow_html=True)
+        with st.expander("Detailed Arch Index and Sensitivity Analysis"):
+            show = labels_row.drop(labels=["participant_id"], errors="ignore")
+            table = show.fillna("").astype(str).to_frame("Value")
+            table.index = [tidy_name(i) for i in table.index]
+            table["Value"] = [class_label(v) if k == "participant_class" else arch_type(v) if k in ("L_class", "R_class")
+                              else ai3(v) if k in AI_COLS and v != "" else cap(v) for k, v in zip(show.index, table["Value"])]
+            st.dataframe(table, width="stretch")
+            model = build_check(stamp(), stamp()) if has_data() else None
+            if model is not None:
+                parts = []
+                for side, name in (("L", "Left"), ("R", "Right")):
+                    mid = row.get(f"{side}_midfoot_load_pct")
+                    if mid is not None and not pd.isna(mid):
+                        parts.append(f"{name} foot {estimate_ai(model, mid):.2f}")
+                if parts:
+                    st.caption("Exploratory estimate from walking midfoot load: " + ", ".join(parts) + ". This is not equivalent to the "
+                               "footprint-derived Arch Index above and is not the Random Forest three-class classification.")
+
+
+def interpretation_card(row: dict):
+    with st.container(border=True):
+        card_title("Biomechanical Interpretation")
+        for side, name in (("L", "Left Foot"), ("R", "Right Foot")):
+            fore, mid, rear = (row.get(f"{side}_{z}_load_pct") for z in ("forefoot", "midfoot", "rearfoot"))
+            if mid is None or pd.isna(mid):
+                continue
+            st.markdown(f"**{name}**")
+            st.write(f"{mid:.1f}% of the load passes through the midfoot, {fore:.1f}% through the forefoot and {rear:.1f}% through the rearfoot.")
+        l, r = row.get("L_midfoot_load_pct"), row.get("R_midfoot_load_pct")
+        if l is not None and r is not None and not (pd.isna(l) or pd.isna(r)):
+            st.markdown("**Inter-limb Comparison**")
+            gap = abs(l - r)
+            if round(gap, 1) == 0:
+                st.write("The left and right feet have the same midfoot load.")
+            else:
+                hi, lo = ("right", "left") if r > l else ("left", "right")
+                st.write(f"The {hi} foot has a midfoot load that is {gap:.1f} percentage points higher than the {lo} foot.")
+        st.caption("These findings describe plantar load distribution and do not constitute a clinical diagnosis.")
+
+
+def show_flag(sev: str, txt: str):
+    """Blue for information, yellow when review is needed, red for an invalid recording."""
+    (st.info if sev == "info" else st.error if sev == "error" else st.warning)(txt)
+
+
 def render_report(row: dict, cohort: pd.DataFrame | None, labels_row: pd.Series | None, maps: dict | None, key: str, tl=None):
     pid = int(row["participant_id"])
-    sex = row.get("sex") if not pd.isna(row.get("sex", np.nan)) else "sex not recorded"
-    st.subheader(f"Participant {pid}")
-    st.caption(f"{sex}, {row.get('age_years', '?')} years, {row.get('height_cm', '?'):.0f} cm, "
-               f"{row.get('weight_kg', '?'):.1f} kg, BMI {row.get('bmi', '?')}")
-
+    profile_card(row, pid)
     if labels_row is not None:
-        st.markdown("**Clinical result (from the arch index table)**")
-        show = labels_row.drop(labels=["participant_id"], errors="ignore")
-        table = show.fillna("").astype(str).to_frame("Value")
-        table.index = [tidy_name(i) for i in table.index]
-        table["Value"] = [class_label(v) if k == "participant_class" else arch_type(v) if k in ("L_class", "R_class")
-                          else ai3(v) if k in AI_COLS and v != "" else cap(v) for k, v in zip(show.index, table["Value"])]
-        st.dataframe(table, width="stretch")
-        model = build_check(stamp(), stamp()) if has_data() else None
-        if model is not None:
-            parts = []
-            for side, name in (("L", "Left"), ("R", "Right")):
-                mid = row.get(f"{side}_midfoot_load_pct")
-                if mid is not None and not pd.isna(mid):
-                    est = estimate_ai(model, mid)
-                    parts.append(f"{name} foot: estimated arch index {est:.2f} ({ai_class(est)})")
-            if parts:
-                st.caption("Estimate from the walking midfoot load, for comparison: " + "; ".join(parts) + ".")
+        arch_card(row, labels_row)
+    interpretation_card(row)
 
-    st.markdown("#### In plain words")
-    for line in plain_words(row, cohort):
-        st.markdown(line)
+    with st.container(border=True):
+        card_title("Regional Plantar Load Distribution")
+        load_split_chart(row, key)
 
-    st.markdown("#### Where the load goes")
-    load_split_chart(row, key)
-
-    if maps:
-        st.markdown("#### Pressure maps")
-        show_maps(maps, key)
+    with st.container(border=True):
+        card_title("Plantar Pressure Maps")
+        if maps:
+            show_maps(maps, key)
+        else:
+            st.info("Pressure maps are shown when this participant's three raw CSV files (left walk, right walk and standing scan) "
+                    "are in a data folder under this app.")
 
     if tl is None and key == "report":
         tl = get_timeline(pid)
     if tl is not None and len(tl):
-        st.markdown("#### Pressure over time")
-        timeline_chart(tl, f"{key}-tl")
+        with st.container(border=True):
+            card_title("Plantar Pressure Over Time")
+            timeline_chart(tl, f"{key}-tl")
+            st.caption("Total pressure on the foot in each frame, as a percentage of the frame with the highest total pressure.")
 
-    st.markdown("#### Quality of the recording")
-    c1, c2 = st.columns(2)
-    for col, side, name in ((c1, "L", "Left"), (c2, "R", "Right")):
-        ms = row.get(f"{side}_stance_ms")
-        if ms is not None and not pd.isna(ms):
-            note = " (unusually long, the person may have paused on the plate)" if ms > 1300 else ""
-            col.metric(f"{name} foot on the plate", f"{ms:.0f} ms", help="Typical walking step: roughly 600 to 1100 ms")
-            if note:
-                col.caption(note)
-    items = explain_flags(row.get("flags", ""))
-    if not items:
-        st.success("No warnings for this participant.")
-    for sev, txt in items:
-        (st.info if sev == "info" else st.warning)(txt)
-
+    with st.container(border=True):
+        card_title("Recording Quality")
+        c1, c2 = st.columns(2)
+        for col, side, name in ((c1, "L", "Left"), (c2, "R", "Right")):
+            ms = row.get(f"{side}_stance_ms")
+            if ms is not None and not pd.isna(ms):
+                col.metric(f"{name} Foot Stance Duration", f"{ms:.0f} ms", help="Typical walking step: roughly 600 to 1100 ms")
+                if ms > 1300:
+                    col.caption("Unusually long, the person may have paused on the plate.")
+        items = explain_flags(row.get("flags", ""))
+        if not items:
+            st.success("No data quality issues flagged.")
+        for sev, txt in items:
+            show_flag(sev, txt)
 
 def go_report(pid: int):
     st.session_state["page"] = "Reports"
     st.session_state["report_pid"] = int(pid)
 
-
 def card_title(text: str):
     st.markdown(f"<div class='card-title'>{text}</div>", unsafe_allow_html=True)
-
 
 def severity_donut(level: int, label: str, key: str):
     fill = level / 3
@@ -189,13 +252,12 @@ def severity_donut(level: int, label: str, key: str):
                       annotations=[dict(text=f"<b>{label}</b>", x=0.5, y=0.5, showarrow=False, font=dict(size=15))])
     st.plotly_chart(fig, key=key)
 
-
 def timeline_chart(tl: pd.DataFrame, key: str, height: int = 260):
     fig = go.Figure()
-    for side, name, color in (("L", "Left foot", LEFT_COLOR), ("R", "Right foot", RIGHT_COLOR)):
+    for side, name, color in (("L", "Left Foot", LEFT_COLOR), ("R", "Right Foot", RIGHT_COLOR)):
         t = tl[tl["side"] == side]
         if len(t):
             fig.add_trace(go.Scatter(x=t["t_ms"], y=t["load_pct"], name=name, mode="lines", line=dict(color=color, width=2.5, shape="spline")))
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.3, title=None),
-                      xaxis_title="Time since the foot landed (ms)", yaxis_title="Pressure (% of peak)", yaxis=dict(range=[0, 105]))
+                      xaxis_title="Time Since Initial Contact (ms)", yaxis_title="Normalised Pressure (% of Peak)", yaxis=dict(range=[0, 105]))
     st.plotly_chart(fig, key=key)

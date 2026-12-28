@@ -1,10 +1,13 @@
 """Design: login, sign-up, sign-out and the checks that keep each role on its own pages."""
 from __future__ import annotations
 
+import html
+
 import streamlit as st
 from backend import auth, mailer
 from backend.data import load_cohort
-from ui.components import cap
+from config import APP_NAME
+from ui.components import cap, card_title
 
 
 def current_user() -> dict | None:
@@ -171,40 +174,98 @@ def page_users():
     """Admin only: see accounts, link participants to their result, reset a password, switch an account off."""
     if not require_role("admin"):
         return
-    st.title("Users")
+    st.title("User Management")
+    st.caption("Manage user accounts, access permissions and participant record associations.")
     rows = auth.list_users()
     me = current_user()["id"]
-    st.caption(f"{len(rows)} accounts")
-    for r in rows:
-        c = st.columns([2.2, 2.6, 1.2, 1.4, 1.4, 1.3])
-        c[0].write(r["username"][:1].upper() + r["username"][1:])
-        c[1].write(r["email"])
-        c[2].write(cap(r["role"]))
-        c[3].write("" if r["role"] == "admin" else ("Not linked" if r["participant_id"] is None else f"Participant {r['participant_id']}"))
-        if c[4].button("Reset password", key=f"rp{r['id']}"):
-            st.session_state["temp_pw"] = (r["email"], auth.reset_password(r["id"]))
-        if r["id"] != me:
-            label = "Deactivate" if r["active"] else "Activate"
-            if c[5].button(label, key=f"ac{r['id']}"):
-                auth.set_active(r["id"], not r["active"])
-                st.rerun()
-    if "temp_pw" in st.session_state:
-        em, pw = st.session_state["temp_pw"]
-        st.success(f"Temporary password for {em}: {pw}  (give it to them and ask them to keep it private)")
+    n_admin = sum(r["role"] == "admin" for r in rows)
+    for col, label, n in zip(st.columns(3), ("Total Accounts", "Administrators", "Participants"), (len(rows), n_admin, len(rows) - n_admin)):
+        with col.container(border=True):
+            st.metric(label, n)
+
+    cols = [3, 1.6, 1.6, 2]
+    with st.container(border=True, key="user_accounts"):
+        card_title("User Accounts")
+        st.caption("Manage registered administrator and participant accounts.")
+        head = st.columns(cols)
+        for h, t in zip(head, ("Name", "Role", "Participant ID", "Actions")):
+            h.markdown(f"<div class='u-head'>{t}</div>", unsafe_allow_html=True)
+        for r in rows:
+            st.divider()
+            name = cap(r["username"])
+            c = st.columns(cols, vertical_alignment="center")
+            off = "" if r["active"] else " <span class='u-off'>Inactive</span>"
+            c[0].markdown(f"<div class='u-name'><div class='u-av'>{html.escape(name[:1])}</div><div><b>{html.escape(name)}</b>{off}<br>"
+                          f"<span class='u-mail'>{html.escape(r['email'])}</span></div></div>", unsafe_allow_html=True)
+            c[1].write("Administrator" if r["role"] == "admin" else "Participant")
+            c[2].write("Not Applicable" if r["role"] == "admin" else ("Not Linked" if r["participant_id"] is None else str(r["participant_id"])))
+            with c[3]:
+                if st.button("Reset Password", key=f"rp{r['id']}"):
+                    st.session_state["temp_pw"] = (r["email"], auth.reset_password(r["id"]))
+                if r["id"] != me:
+                    if r["active"]:
+                        if st.button("Deactivate Account", key=f"deact{r['id']}", type="tertiary"):
+                            st.session_state["confirm_off"] = r["id"]
+                            st.rerun()
+                    elif st.button("Activate Account", key=f"act{r['id']}", type="tertiary"):
+                        auth.set_active(r["id"], True)
+                        st.rerun()
+            if st.session_state.get("confirm_off") == r["id"]:
+                st.warning(f"Are you sure you want to deactivate the account for **{name}**? The user will no longer be able to access StepFlow.")
+                y, n, _ = st.columns([1.4, 1, 4])
+                if y.button("Confirm Deactivation", type="primary", key=f"off_yes{r['id']}"):
+                    auth.set_active(r["id"], False)
+                    st.session_state.pop("confirm_off")
+                    st.rerun()
+                if n.button("Cancel", key=f"off_no{r['id']}"):
+                    st.session_state.pop("confirm_off")
+                    st.rerun()
+        if "temp_pw" in st.session_state:
+            em, pw = st.session_state["temp_pw"]
+            st.success(f"Temporary password for {em}: {pw}  (give it to them and ask them to keep it private)")
+
     parts = [r for r in rows if r["role"] == "participant"]
-    st.subheader("Link a participant account to a screening result")
-    st.caption("A new participant account shows no result until you link it to their participant ID (the number on their screening slip).")
-    if not parts:
-        st.info("No participant accounts yet.")
-        return
-    coh = load_cohort()
-    known = None if coh is None else coh["participant_id"].astype(int).tolist()
-    a, b, c = st.columns([2.5, 1.2, 1])
-    who = a.selectbox("Account", parts, format_func=lambda r: f"{r['username']} ({r['email']})", key="link_who")
-    pid = b.number_input("Participant ID", min_value=0, step=1, value=int(who["participant_id"] or 0), key=f"link_pid_{who['id']}")
-    c.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
-    if c.button("Save link", type="primary", key="link_save"):
-        ok, msg = auth.set_participant(who["id"], int(pid) if pid else None, known)
-        (st.success if ok else st.error)(msg)
-        if ok:
+    with st.container(border=True):
+        card_title("Participant Account Linking")
+        st.caption("Associate a registered participant account with an existing assessment record to provide access to their individual results.")
+        if "flash" in st.session_state:
+            st.success(st.session_state.pop("flash"))
+        if not parts:
+            st.info("No participant accounts yet.")
+            return
+        coh = load_cohort()
+        known = [] if coh is None else sorted(coh["participant_id"].astype(int).tolist())
+        if not known:
+            st.warning("There are no participant records in the cohort database yet.")
+            return
+        a, b = st.columns(2)
+        who = a.selectbox("Select Participant Account", parts, format_func=lambda r: f"{cap(r['username'])} ({r['email']})", key="link_who")
+        taken = {r["participant_id"] for r in parts if r["participant_id"] is not None and r["id"] != who["id"]}
+        free = [p for p in known if p not in taken]   # only real records that no other account already uses
+        pid = b.selectbox("Select Participant ID", free, index=None, placeholder="Select a record", key=f"link_pid_{who['id']}")
+        if who["participant_id"] is not None:
+            st.caption(f"{cap(who['username'])} is currently linked to Participant {who['participant_id']}.")
+        st.info("Ensure the selected participant ID belongs to the account holder before linking the assessment record.")
+        who_name = cap(who["username"])
+        if st.button("Link Account", type="primary", key="link_save", icon=":material/link:", disabled=pid is None):
+            st.session_state["pending_link"] = (who["id"], int(pid))
             st.rerun()
+        if who["participant_id"] is not None and st.button("Remove Link", type="tertiary", key="link_remove"):
+            auth.set_participant(who["id"], None)
+            st.session_state["flash"] = f"The link for {who_name} was removed."
+            st.rerun()
+        if pid is not None and st.session_state.get("pending_link") == (who["id"], int(pid)):
+            st.warning(f"Please confirm: link **{who_name}** ({who['email']}) to **Participant {int(pid)}**? "
+                       "This account holder will be able to see that participant's biomechanical results. "
+                       "Verify the account holder's identity before confirming.")
+            y, n, _ = st.columns([1.2, 1, 4])
+            if y.button("Confirm Link", type="primary", key="link_yes"):
+                ok, msg = auth.set_participant(who["id"], int(pid), known)
+                st.session_state.pop("pending_link", None)
+                if ok:
+                    st.session_state["flash"] = f"{who_name} is now linked to Participant {int(pid)}."
+                    st.rerun()
+                st.error(msg)
+            if n.button("Cancel", key="link_no"):
+                st.session_state.pop("pending_link", None)
+                st.rerun()

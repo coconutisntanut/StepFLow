@@ -14,7 +14,7 @@ from backend.analysis import plain_words
 from backend.data import explain_flags
 from ui.components import load_split_chart, show_maps
 from ui.auth_pages import current_user, require_role
-from ui.components import card_title, severity_donut, timeline_chart
+from ui.components import card_title, severity_donut, timeline_chart, show_flag, timeline_chart
 
 
 def _linked_view(pid: int):
@@ -168,7 +168,7 @@ def _upload_view(rec: dict):
             card_title("Gait pressure timeline")
             timeline_chart(rec["tl"], "my-tl")
     for sev, txt in explain_flags(row.get("flags", "")):
-        (st.info if sev == "info" else st.warning)(txt)
+        show_flag(sev, txt)
 
 
 def _uploader(has_result: bool):

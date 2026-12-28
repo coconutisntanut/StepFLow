@@ -71,8 +71,8 @@ FLAG_TEXT = [
     ("zone_area_vs_grid_differs", "warn", "FreeStep's zone areas and the contact area measured from the pressure grid disagree."),
     ("used_right_table_column", "warn", "The result was read from FreeStep's Right table column because it fitted the data better than the Left one."),
     ("under_18_check_eligibility", "warn", "This participant is under 18, outside the approved age range."),
-    ("header_identity_differs_between_files", "warn", "The three files do not seem to be from the same person (name, birth date, height or weight differ)."),
-    ("no_pressure_found", "warn", "No pressure was found in this walking file."),
+    ("header_identity_differs_between_files", "error", "The three files do not seem to be from the same person (name, birth date, height or weight differ)."),
+    ("no_pressure_found", "error", "No pressure was found in this walking file."),
     ("walk_sections_differ", "warn", "The two foot sections inside a walking file are not identical."),
     ("load_not_100pct", "warn", "The load shares do not add up to 100%."),
 ]
@@ -108,7 +108,7 @@ def _crop(arr: np.ndarray, margin: int = 2) -> np.ndarray:
 
 def build_maps(l_path, r_path, s_path) -> dict:
     maps = {}
-    for title, path in (("Left foot walk", l_path), ("Right foot walk", r_path)):
+    for title, path in (("Left Foot Walking Trial", l_path), ("Right Foot Walking Trial", r_path)):
         if not path:
             continue
         lines, meta, grid, nv = F.read_file(path)
@@ -119,7 +119,7 @@ def build_maps(l_path, r_path, s_path) -> dict:
         maps[title] = _crop(np.where(mask, peak, 0))
     if s_path:
         _, _, grid, _ = F.read_file(s_path)
-        maps["Standing (both feet)"] = _crop(grid)
+        maps["Standing Scan (Both Feet)"] = _crop(grid)
     return maps
 
 

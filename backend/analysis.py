@@ -73,12 +73,11 @@ def plain_words(row: dict, cohort: pd.DataFrame | None) -> list[str]:
     l, r = row.get("L_midfoot_load_pct"), row.get("R_midfoot_load_pct")
     if l is not None and r is not None and not (pd.isna(l) or pd.isna(r)):
         gap = abs(l - r)
-        if gap >= GAP_POINTS:
-            side = "left" if l > r else "right"
-            lines.append(f"**Between feet:** the middle of the {side} foot carries {gap:.1f} percentage points more load than the "
-                         f"other one, which is a noticeable difference.")
+        if round(gap, 1) == 0:
+            lines.append("**Between feet:** the left and right feet have the same midfoot load.")
         else:
-            lines.append(f"**Between feet:** the two feet are similar (they differ by {gap:.1f} percentage points).")
+            hi, lo = ("right", "left") if r > l else ("left", "right")
+            lines.append(f"**Between feet:** the {hi} foot has a midfoot load that is {gap:.1f} percentage points higher than the {lo} foot.")
     lines.append("*This describes how the load is spread across the foot. It is not a diagnosis.*")
     return lines
 

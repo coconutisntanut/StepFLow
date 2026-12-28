@@ -132,7 +132,7 @@ section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
 }
 
 section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
-    padding-bottom: 7.5rem;
+    padding-bottom: 12rem;
 }
 
 .sf-swoosh-side {
@@ -413,3 +413,48 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
 .st-key-user_accounts [data-testid="stVerticalBlock"] { gap: .35rem; }
 .st-key-user_accounts hr { margin: .25rem 0; }
 [class*="st-key-deact"] button, [class*="st-key-deact"] button p { color: #c0392b; }
+
+/* Participant results page */
+.res-head { display: flex; align-items: center; gap: 1rem; margin: .4rem 0; }
+.res-icon { width: 4.2rem; height: 4.2rem; border-radius: 50%; background: rgba(72, 101, 135, .13); display: flex;
+            align-items: center; justify-content: center; flex: none; }
+.res-title { font-size: 1.9rem; font-weight: 600; line-height: 1.2; }
+.res-prob { opacity: .7; margin-top: .2rem; }
+.res-foot { background: rgba(72, 101, 135, .07); border-radius: 14px; padding: .9rem 1rem; margin-bottom: .9rem; }
+.res-h { font-weight: 600; font-size: 1.1rem; margin-bottom: .6rem; }
+.res-sub { opacity: .7; }
+.res-big { font-size: 1.9rem; font-weight: 600; margin: .1rem 0 .5rem 0; }
+.res-line { border-top: 1px solid rgba(128, 128, 128, .3); margin: .3rem 0 .6rem 0; }
+.res-row { display: flex; justify-content: space-between; opacity: .8; padding: .15rem 0; }
+
+/* Sidebar: role under the name, divider, section label in capitals */
+.sf-role { opacity: .65; font-size: .95rem; line-height: 1.2; }
+section[data-testid="stSidebar"] .sf-sidehead { border-bottom: 1px solid rgba(128, 128, 128, .25); padding-bottom: .9rem; margin-bottom: 1rem; }
+section[data-testid="stSidebar"] .sf-label { text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; }
+
+/* Sign out confirmation dialog */
+.so-icon { width: 3.6rem; height: 3.6rem; border-radius: 50%; background: rgba(72, 101, 135, .14); display: flex;
+           align-items: center; justify-content: center; margin: 0 auto .8rem auto; }
+.so-text { text-align: center; opacity: .75; margin-bottom: 1rem; }
+
+/* Cohort Overview: BMI correlation and participant preview */
+.corr-row { display: flex; align-items: baseline; gap: .7rem; margin: .2rem 0 .1rem 0; }
+.corr-val { font-size: 2.2rem; font-weight: 600; line-height: 1.1; }
+.corr-txt { opacity: .8; font-size: .95rem; line-height: 1.25; }
+.pv-box { background: rgba(72, 101, 135, .07); border-radius: 14px; padding: 1rem 1.1rem; margin-bottom: .9rem; }
+.pv-head { display: flex; align-items: center; gap: .7rem; margin-bottom: .9rem; font-size: 1.1rem; }
+.pv-av { width: 2.4rem; height: 2.4rem; border-radius: 50%; background: rgba(72, 101, 135, .16); display: flex; align-items: center; justify-content: center; }
+.pv-grid, .pv-grid2 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.pv-grid2 { grid-template-columns: repeat(2, 1fr); margin-top: .6rem; }
+.pv-grid span, .pv-grid2 span, .pv-lab { display: block; opacity: .7; font-size: .95rem; }
+.pv-grid b, .pv-grid2 b { font-size: 1.15rem; }
+.pv-line { border-top: 1px solid rgba(128, 128, 128, .3); margin: .9rem 0; }
+.pv-class { font-size: 1.6rem; font-weight: 600; margin: .2rem 0 .1rem 0; }
+
+/* Overview summary cards */
+.ov-stat svg { opacity: .65; display: block; margin-bottom: .6rem; }
+.ov-l { opacity: .7; font-size: 1rem; }
+.ov-n { font-size: 2.2rem; font-weight: 600; line-height: 1.2; margin-top: .2rem; }
+
+/* Sidebar filters */
+.sf-filters { font-weight: 650; font-size: 1.15rem; margin: 1.2rem 0 .2rem 0; padding-top: 1rem; border-top: 1px solid #eceef5; }

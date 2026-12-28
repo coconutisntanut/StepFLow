@@ -83,32 +83,44 @@ def tidy(df: pd.DataFrame) -> pd.DataFrame:
             out[c] = out[c].map(cap)
     return out
 
-def show_maps(maps: dict, key: str):
-    st.caption("Pressure values are normalised to the maximum recorded pressure within each respective trial. "
-               "The toes are oriented at the top and the heel at the bottom. As each map is normalised independently, "
-               "colour intensities should not be interpreted as direct comparisons of absolute pressure between trials.")
+PLAIN_MAPS_NOTE = ("These maps show where pressure is concentrated under your feet during walking and standing. Brighter colours represent "
+                   "higher pressure relative to each recording. As each map uses its own pressure scale, colours should not be directly "
+                   "compared between recordings.")
+
+
+def show_maps(maps: dict, key: str, plain: bool = False):
+    if plain:   # wording for participants
+        st.caption(PLAIN_MAPS_NOTE)
+    else:
+        st.caption("Pressure values are normalised to the maximum recorded pressure within each respective trial. "
+                   "The toes are oriented at the top and the heel at the bottom. As each map is normalised independently, "
+                   "colour intensities should not be interpreted as direct comparisons of absolute pressure between trials.")
     cols = st.columns(len(maps))
     for i, (title, arr) in enumerate(maps.items()):
         fig = px.imshow(arr, color_continuous_scale="Viridis", zmin=0, zmax=100, aspect="equal")
         fig.update_xaxes(visible=False)
         fig.update_yaxes(visible=False)
-        fig.update_layout(title=dict(text=title, font=dict(size=14)), margin=dict(l=0, r=0, t=40, b=0),
-                          coloraxis_colorbar=dict(title="Relative Pressure (%)", thickness=10), height=420)
-        cols[i].plotly_chart(fig, key=f"{key}-map-{i}")
+        fig.update_layout(title=dict(text=title, font=dict(size=14), x=0, xanchor="left"), margin=dict(l=0, r=0, t=40, b=0),
+                          coloraxis_colorbar=dict(title="Relative Pressure (%)", thickness=10, len=0.85),
+                          height=420)
+        with cols[i]:  
+            st.plotly_chart(fig, key=f"{key}-map-{i}")
 
 
-def load_split_chart(row: dict, key: str):
+def load_split_chart(row: dict, key: str, plain: bool = False):
+    names = ("Front of Foot", "Arch Area", "Heel") if plain else ("Forefoot", "Midfoot", "Rearfoot")   # plain = wording for participants
+    colors = dict(zip(names, ZONE_COLORS.values()))
     data = []
     for side, label in (("L", "Left Foot"), ("R", "Right Foot")):
-        for z, zl in (("forefoot", "Forefoot"), ("midfoot", "Midfoot"), ("rearfoot", "Rearfoot")):
+        for z, zl in zip(("forefoot", "midfoot", "rearfoot"), names):
             v = row.get(f"{side}_{z}_load_pct")
             if v is not None and not pd.isna(v):
                 data.append({"Foot": label, "Part": zl, "Regional Load (%)": float(v)})
     if not data:
         return
     fig = px.bar(pd.DataFrame(data), x="Regional Load (%)", y="Foot", color="Part", orientation="h",
-                 color_discrete_map=ZONE_COLORS, text=pd.DataFrame(data)["Regional Load (%)"].round(1).astype(str) + "%",
-                 category_orders={"Part": list(ZONE_COLORS), "Foot": ["Left Foot", "Right Foot"]})
+                 color_discrete_map=colors, text=pd.DataFrame(data)["Regional Load (%)"].round(1).astype(str) + "%",
+                 category_orders={"Part": list(names), "Foot": ["Left Foot", "Right Foot"]})
     fig.update_layout(height=230, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.35, title=None),
                       xaxis=dict(range=[0, 100]), yaxis_title=None)
     fig.update_traces(textposition="inside", textfont_color="white")
@@ -238,7 +250,7 @@ def render_report(row: dict, cohort: pd.DataFrame | None, labels_row: pd.Series 
             show_flag(sev, txt)
 
 def go_report(pid: int):
-    st.session_state["page"] = "Reports"
+    st.session_state["page"] = "Participant Reports"
     st.session_state["report_pid"] = int(pid)
 
 def card_title(text: str):
@@ -252,12 +264,13 @@ def severity_donut(level: int, label: str, key: str):
                       annotations=[dict(text=f"<b>{label}</b>", x=0.5, y=0.5, showarrow=False, font=dict(size=15))])
     st.plotly_chart(fig, key=key)
 
-def timeline_chart(tl: pd.DataFrame, key: str, height: int = 260):
+def timeline_chart(tl: pd.DataFrame, key: str, height: int = 260, plain: bool = False):
     fig = go.Figure()
     for side, name, color in (("L", "Left Foot", LEFT_COLOR), ("R", "Right Foot", RIGHT_COLOR)):
         t = tl[tl["side"] == side]
         if len(t):
             fig.add_trace(go.Scatter(x=t["t_ms"], y=t["load_pct"], name=name, mode="lines", line=dict(color=color, width=2.5, shape="spline")))
     fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0), legend=dict(orientation="h", y=-0.3, title=None),
-                      xaxis_title="Time Since Initial Contact (ms)", yaxis_title="Normalised Pressure (% of Peak)", yaxis=dict(range=[0, 105]))
+                      xaxis_title="Time Since Your Foot Touched the Ground (ms)" if plain else "Time Since Initial Contact (ms)",
+                      yaxis_title="Normalised Pressure (% of Peak)", yaxis=dict(range=[0, 105]))
     st.plotly_chart(fig, key=key)

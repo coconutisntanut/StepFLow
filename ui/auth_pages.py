@@ -142,14 +142,27 @@ def _signup():
                 _go("login")
 
 
-ICONS = {"My Result": ":material/donut_large:", "Overview": ":material/donut_large:", "Cohort Explorer": ":material/filter_alt:",
-         "Data Upload": ":material/folder:", "Reports": ":material/description:", "Model Evaluation": ":material/model_training:",
-         "Users": ":material/group:"}
+ICONS = {"My Results": ":material/assignment:", "Overview": ":material/dashboard:", "Cohort Explorer": ":material/filter_alt:",
+         "Data Upload": ":material/drive_folder_upload:", "Participant Reports": ":material/description:",
+         "Model Evaluation": ":material/monitoring:", "User Management": ":material/group:"}
 
 
 def _save_theme():
     auth.set_theme(current_user()["id"], "dark" if st.session_state.get("dark") else "light")
 
+SIGNOUT_ICON = ("<svg width='26' height='26' viewBox='0 0 24 24' fill='none' stroke='#152c70' stroke-width='1.8' stroke-linecap='round' "
+                "stroke-linejoin='round'><path d='M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4'/><path d='M16 8l4 4-4 4M20 12H9'/></svg>")
+
+
+@st.dialog("Sign Out", width="small")
+def _confirm_sign_out():
+    st.markdown(f"<div class='so-icon'>{SIGNOUT_ICON}</div><div class='so-text'>Are you sure you want to sign out of StepFlow?</div>",
+                unsafe_allow_html=True)
+    a, b = st.columns(2)
+    if a.button("Cancel", key="so_cancel", use_container_width=True):
+        st.rerun()
+    if b.button("Sign Out", key="so_yes", type="primary", use_container_width=True):
+        sign_out()
 
 def sidebar(pages: dict, role_label: str) -> None:
     from ui.theme import is_dark
@@ -159,7 +172,8 @@ def sidebar(pages: dict, role_label: str) -> None:
         logo = logo.replace("#1b2f6e", "#d6ddff")
     with st.sidebar:
         st.markdown(logo + f"<div class='sf-sidehead'><div class='sf-avatar'>{u['username'][:1].upper()}</div>"
-                    f"<div class='sf-name'>{u['username'][:1].upper() + u['username'][1:]}</div></div><div class='sf-label'>Dashboards</div>", unsafe_allow_html=True)
+                    f"<div><div class='sf-name'>{u['username'][:1].upper() + u['username'][1:]}</div><div class='sf-role'>{role_label}</div></div></div>"
+                    f"<div class='sf-label'>{'Administration' if u['role'] == 'admin' else 'My Assessment'}</div>", unsafe_allow_html=True)
         for name in pages:
             if st.button(name, key=f"nav_{name}", icon=ICONS.get(name), type="primary" if st.session_state["page"] == name else "secondary"):
                 st.session_state["page"] = name
@@ -167,7 +181,7 @@ def sidebar(pages: dict, role_label: str) -> None:
         with st.container(key="sb_bottom"):
             st.toggle("Dark mode", key="dark", on_change=_save_theme)
             if st.button("Sign Out", key="signout", icon=":material/logout:"):
-                sign_out()
+                _confirm_sign_out()
 
 
 def page_users():

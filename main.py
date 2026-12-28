@@ -27,13 +27,13 @@ if user is None:
     st.stop()
 
 ROLE_PAGES = {
-    "participant": {"My Result": page_user},
+    "participant": {"My Results": page_user},
     "admin": {"Overview": page_admin, "Cohort Explorer": page_cohort, "Data Upload": page_upload,
-              "Reports": page_report, "Model Evaluation": page_check, "Users": page_users},
+              "Participant Reports": page_report, "Model Evaluation": page_check, "User Management": page_users},
 }
 PAGES = ROLE_PAGES[user["role"]]
 if st.session_state.get("page") not in PAGES:
     st.session_state["page"] = list(PAGES)[0]
 
-sidebar(PAGES, {"admin": "Research staff"}.get(user["role"], "Participant"))
+sidebar(PAGES, {"admin": "Administrator"}.get(user["role"], "Participant"))
 PAGES[st.session_state["page"]]()

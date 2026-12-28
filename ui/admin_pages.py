@@ -16,13 +16,14 @@ from backend.data import (build_maps, build_maps_cached, has_data, has_labels, l
                           rebuild_cohort, stamp)
 from config import CLASS_COLORS, FLAT_AI, HIGH_AI, LEFT_COLOR, RIGHT_COLOR
 from ui.auth_pages import require_role
-from ui.components import arch_type, card_title, class_label, go_report, render_report, tidy
+from ui.components import PERSON_ICON, arch_type, card_title, class_label, go_report, render_report, tidy
 
 
 def page_cohort():
     if not require_role("admin"):
         return
     st.title("Cohort Overview")
+    st.caption("Explore cohort demographics, biomechanical measurements and Arch Index-based classifications.")
     df = load_cohort()
     if df is None:
         st.info("No participant data in the database yet. If your participant folders are here, build it now.")
@@ -35,14 +36,19 @@ def page_cohort():
     if labels is not None:
         df = df.merge(labels, on="participant_id", how="left", suffixes=("", "_label"))
 
+    sexes = sorted(df["sex"].unique())
+    a_lo, a_hi = int(df["age_years"].min()), int(np.ceil(df["age_years"].max()))
+    b_lo, b_hi = int(df["bmi"].min()), int(np.ceil(df["bmi"].max()))
+
+    def reset_filters():
+        st.session_state["f_sex"], st.session_state["f_age"], st.session_state["f_bmi"] = sexes, (a_lo, a_hi), (b_lo, b_hi)
+
     with st.sidebar:
-        st.markdown("**Filters**")
-        sexes = sorted(df["sex"].unique())
-        pick_sex = st.multiselect("Sex", sexes, default=sexes)
-        a_lo, a_hi = int(df["age_years"].min()), int(np.ceil(df["age_years"].max()))
-        age = st.slider("Age (years)", a_lo, a_hi, (a_lo, a_hi))
-        b_lo, b_hi = int(df["bmi"].min()), int(np.ceil(df["bmi"].max()))
-        bmi = st.slider("BMI", b_lo, b_hi, (b_lo, b_hi))
+        st.markdown("<div class='sf-filters'>Filters</div>", unsafe_allow_html=True)
+        pick_sex = st.multiselect("Sex", sexes, default=sexes, key="f_sex")
+        age = st.slider("Age (years)", a_lo, a_hi, (a_lo, a_hi), key="f_age")
+        bmi = st.slider("BMI (kg/m²)", b_lo, b_hi, (b_lo, b_hi), key="f_bmi")
+        st.button("Reset Filters", on_click=reset_filters, icon=":material/restart_alt:", use_container_width=True, key="reset_filters")
     view = df[df["sex"].isin(pick_sex) & df["age_years"].between(*age) & df["bmi"].between(*bmi)]
 
     c = st.columns(4)
@@ -61,16 +67,18 @@ def page_cohort():
         st.warning("No participants match these filters.")
         return
 
+    # Row 1: two equal cards side by side
     left, right = st.columns(2)
     long = pd.concat([view[["participant_id", "mid_L"]].rename(columns={"mid_L": "v"}).assign(Foot="Left"),
                       view[["participant_id", "mid_R"]].rename(columns={"mid_R": "v"}).assign(Foot="Right")])
     fig = px.histogram(long, x="v", color="Foot", barmode="group", nbins=16,
                        color_discrete_map={"Left": LEFT_COLOR, "Right": RIGHT_COLOR},
                        labels={"v": "Midfoot Load (%)"})
-    fig.update_layout(title="Midfoot Load Distribution", height=360,
+    fig.update_layout(title="Midfoot Load Distribution", height=330,
                       margin=dict(l=0, r=0, t=50, b=0), yaxis_title="Number of feet", legend_title=None)
-    with left.container(border=True, height=490):
+    with left.container(border=True, height=450):
         st.plotly_chart(fig, key="hist")
+        st.caption("Distribution of midfoot load percentages across the left and right feet of the selected cohort.")
 
     lim = float(np.ceil(max(view["mid_L"].max(), view["mid_R"].max()) / 5) * 5) + 2
     fig = px.scatter(view, x="mid_L", y="mid_R", hover_name="participant_id",
@@ -78,31 +86,56 @@ def page_cohort():
                      labels={"mid_L": "Left foot midfoot load (%)", "mid_R": "Right foot midfoot load (%)"})
     fig.add_trace(go.Scatter(x=[0, lim], y=[0, lim], mode="lines", line=dict(color="#cbd2d9", dash="dash"),
                              hoverinfo="skip", showlegend=False))
-    fig.update_layout(title="Left–Right Midfoot Load Comparison", height=360,
+    fig.update_layout(title="Left–Right Midfoot Load Comparison", height=330,
                       margin=dict(l=0, r=0, t=50, b=0), showlegend=False, xaxis=dict(range=[0, lim]), yaxis=dict(range=[0, lim]))
-    with right.container(border=True, height=490):
+    with right.container(border=True, height=450):
         st.plotly_chart(fig, key="scatter-lr")
         st.caption("Points further from the diagonal line indicate greater differences in midfoot loading between the left and right feet.")
-
+   
+    # Row 2: a separate row, again two equal cards side by side
     left, right = st.columns(2)
     fig = px.scatter(view, x="bmi", y="mid_avg", hover_name="participant_id", color_discrete_sequence=["#486581"],
                      labels={"bmi": "BMI (kg/m²)", "mid_avg": "Average midfoot load (%)"})
-    fig.update_layout(title="Relationship Between BMI and Midfoot Load", height=340, margin=dict(l=0, r=0, t=50, b=0))
-    left_card = left.container(border=True, height=500)
-    left_card.plotly_chart(fig, key="scatter-bmi")
-    if len(view) > 4:
-        r = view["bmi"].corr(view["mid_avg"])
-        strength = "weak" if abs(r) < 0.3 else ("moderate" if abs(r) < 0.6 else "strong")
-        direction = "positive" if r >= 0 else "negative"
-        left_card.caption(f"A {strength} {direction} correlation (r = {r:.2f}) was observed between BMI and average midfoot load within this cohort. "
-                          "Participants with a higher BMI tended to show greater midfoot loading. However, this association does not imply causation.")
+    fig.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0))
+    with left.container(border=True, height=560):
+        card_title("Relationship Between BMI and Midfoot Load")
+        if len(view) > 4:
+            r = view["bmi"].corr(view["mid_avg"])
+            strength = "weak" if abs(r) < 0.3 else ("moderate" if abs(r) < 0.6 else "strong")
+            direction = "positive" if r >= 0 else "negative"
+            st.markdown(f"<div class='corr-row'><span class='corr-val'>{r:.2f}</span><span class='corr-txt'>{strength.capitalize()} {direction} correlation</span></div>",
+                        unsafe_allow_html=True)
+            st.caption("Pearson correlation coefficient (r) between BMI and average midfoot load.")
+        st.plotly_chart(fig, key="scatter-bmi")
+        if len(view) > 4:
+            if abs(r) < 0.3:
+                st.caption("Little association between BMI and midfoot load was observed within this cohort. This association does not imply causation.")
+            else:
+                more = "greater" if r > 0 else "lower"
+                st.caption(f"Higher BMI was associated with {more} midfoot loading within this cohort. This association does not imply causation.")
 
-    with right.container(border=True, height=500):
-        card_title("Individual Participant Report")
-        pid = st.selectbox("Participant", view["participant_id"].astype(int).tolist(), label_visibility="collapsed")
-        st.button("View Report", on_click=go_report, args=(pid,), type="primary")
-        st.caption("Refer to the participant table below to identify the corresponding participant ID.")
+    with right.container(border=True, height=560):
+        card_title("Participant Report Preview")
+        st.caption("Select a participant to preview their assessment and access the full report.")
+        pid = st.selectbox("Participant", view["participant_id"].astype(int).tolist(), format_func=lambda i: f"Participant {i}",
+                           label_visibility="collapsed")
+        pr = view[view["participant_id"] == pid].iloc[0]
 
+        def fmt(v, f):
+            return "Not recorded" if v is None or pd.isna(v) else format(float(v), f)
+        sex = pr.get("sex")
+        sex = "Not recorded" if sex is None or pd.isna(sex) else str(sex).capitalize()
+        klass = pr.get("participant_class")
+        klass = class_label(klass) if isinstance(klass, str) else "Not available"
+        st.markdown(f"<div class='pv-box'><div class='pv-head'><div class='pv-av'>{PERSON_ICON}</div><b>Participant {pid}</b></div>"
+                    f"<div class='pv-grid'><div><span>Sex</span><b>{sex}</b></div><div><span>Age (years)</span><b>{fmt(pr.get('age_years'), '.1f')}</b></div>"
+                    f"<div><span>BMI (kg/m²)</span><b>{fmt(pr.get('bmi'), '.1f')}</b></div></div><div class='pv-line'></div>"
+                    f"<span class='pv-lab'>Arch Index-Based Classification</span><div class='pv-class'>{klass}</div>"
+                    f"<div class='pv-grid2'><div><span>Left Arch Index</span><b>{fmt(pr.get('L_arch_index'), '.3f')}</b></div>"
+                    f"<div><span>Right Arch Index</span><b>{fmt(pr.get('R_arch_index'), '.3f')}</b></div></div></div>", unsafe_allow_html=True)
+        st.button("View Full Report", on_click=go_report, args=(pid,), type="primary", icon=":material/description:", use_container_width=True)
+
+        
     with st.container(border=True):
         card_title("Participant Records")
         overview = view[["participant_id", "sex", "age_years", "bmi", "mid_L", "mid_R", "mid_gap", "participant_class",
@@ -118,7 +151,7 @@ def page_cohort():
         arch_cols = ["participant_id"] + [f"{s}_{k}" for s in "LR"
                                          for k in ("arch_index", "class", "borderline", "cut_toward_heel", "cut_toward_toes")]
         with st.expander("Detailed Arch Index Analysis"):
-            detail = view[[c for c in arch_cols if c in view.columns]].astype(object)
+            detail = view[[c for c in arch_cols if c in view.columns]].round(3).astype(object)
             st.dataframe(tidy(detail.where(detail.notna(), "")).rename(columns={"Participant id": "Participant ID"}), hide_index=True)
         with st.expander("Source Files and Assessment Notes"):
             st.caption("Original CSV filenames and assessment notes associated with each participant's foot measurements.")
@@ -130,7 +163,7 @@ def page_cohort():
             st.dataframe(rec, hide_index=True)
 
     st.divider()
-    st.markdown("#### Administration")
+    st.markdown("#### Database Maintenance")
     with st.expander("Rebuild Participant Records"):
         st.caption("Reprocess all participant CSV files in the data directory and rebuild the corresponding database records.")
         st.warning("**Warning:** Participant records added through Data Upload that are not present in the data directory "
@@ -506,6 +539,11 @@ def _show_date(v) -> str:
     d = pd.to_datetime(v, format="%m/%d/%Y", errors="coerce")
     return f"{d.day}/{d.month}/{d.year}" if pd.notna(d) else str(v)
 
+OV_ICONS = (   
+    "<circle cx='9' cy='8' r='3'/><path d='M3 19c0-3.3 2.7-5 6-5s6 1.7 6 5'/><circle cx='17' cy='9' r='2.3'/><path d='M16.5 14.2c2.6.2 4.5 1.7 4.5 4.3'/>",
+    "<rect x='6' y='4' width='12' height='17' rx='2'/><path d='M9 4h6v2H9z'/><path d='M9.5 13l2 2 3.5-4'/>",
+    "<path d='M4 20V10M10 20V4M16 20v-8M21 20H3'/>")
+
 def page_admin():
     if not require_role("admin"):
         return
@@ -527,16 +565,15 @@ def page_admin():
         best = ev["best"]["B"]
         res = ev["configs"]["B"][best]
 
-    c = st.columns(4)
-    with c[0].container(border=True, height=135):
-        st.metric("Total Participants", len(df))
-    with c[1].container(border=True, height=135):
-        st.metric("Arch Index Labels", int(df["participant_class"].notna().sum()))
-    with c[2].container(border=True, height=135):
-        st.metric("Records Flagged for Review", int(df["needs_review"].sum()), help="Participants with a warning on their recording")
-    with c[3].container(border=True, height=135):
-        st.metric("Cross-Validated Accuracy", f"{res['mean']['accuracy'] * 100:.1f}%" if res else "-",
-                  help="Random Forest, walking-pressure and demographic features, nested cross-validation")
+        cards = (("Total Participants", str(len(df)), OV_ICONS[0], None),
+             ("Records Flagged for Review", str(int(df["needs_review"].sum())), OV_ICONS[1], "Participants with a warning on their recording"),
+             ("Cross-Validated Accuracy", f"{res['mean']['accuracy'] * 100:.1f}%" if res else "-", OV_ICONS[2],
+              "Random Forest, walking-pressure and demographic features, nested cross-validation"))
+    for col, (label, value, icon, tip) in zip(st.columns(3), cards):
+        with col.container(border=True, height=150):
+            st.markdown(f"<div class='ov-stat'><svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.7' "
+                        f"stroke-linecap='round' stroke-linejoin='round'>{icon}</svg><div class='ov-l' title='{tip or ''}'>{label}</div>"
+                        f"<div class='ov-n'>{value}</div></div>", unsafe_allow_html=True)
 
     with st.container(border=True):
         card_title("Mean Arch Index by Assessment Date")

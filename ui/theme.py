@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import streamlit as st
 
-DARK = dict(bg="#0e1322", side="#121830", panel="#161d33", panel2="#1b2440", border="#2a3352", text="#e8ebf7", muted="#9aa3c0", accent="#6d87ff")
+LIGHT = dict(text="#172746", axis="#64748b", grid="#e2e8f0")
+DARK = dict(bg="#081427", side="#061022", panel="#0d1b34", panel2="#14264a", border="rgba(255,255,255,0.08)", text="#e2e8f0", muted="#aab6cc", accent="#6d87ff",
+            grid="#30394c", axis="#aab6cc")
 
 
 def is_dark() -> bool:
@@ -25,7 +27,7 @@ section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{background
 section[data-testid="stSidebar"] .stButton > button p {{color:inherit !important;}}
 .sf-label {{color:{d['muted']} !important;}}
 .sf-name {{color:{d['text']} !important;}}
-div[data-testid="stVerticalBlockBorderWrapper"] {{background:{d['panel']} !important; border-color:{d['border']} !important;}}
+div[data-testid="stVerticalBlockBorderWrapper"] {{background:{d['panel']} !important; border:1px solid {d['border']} !important; border-radius:16px !important; box-shadow:0 6px 18px rgba(0,0,0,0.28) !important;}}
 .card-title {{color:{d['muted']} !important;}} .big-result {{color:{d['text']} !important;}}
 div[data-baseweb="input"], div[data-baseweb="base-input"], div[data-baseweb="select"] > div, div[data-baseweb="textarea"], [data-testid="stNumberInputContainer"] {{background:{d['panel2']} !important; border-color:{d['border']} !important; color:{d['text']} !important;}}
 input, textarea {{color:{d['text']} !important; -webkit-text-fill-color:{d['text']} !important;}}
@@ -53,23 +55,36 @@ input::placeholder {{color:{d['muted']} !important; -webkit-text-fill-color:{d['
 [data-testid="stFileUploader"] button * {{color:{d['text']} !important;}}
 [data-baseweb="select"] > div, [data-baseweb="select"] > div > div:not([data-baseweb="tag"]) {{background-color:{d['panel2']} !important;}}
 hr {{border-color:{d['border']} !important;}}
+[data-testid="stDialog"] [role="dialog"] {{background:{d['panel']} !important; border:1px solid {d['border']} !important; color:{d['text']} !important;}}
+[data-testid="stDialog"] [role="dialog"] * {{color:{d['text']};}}
+[data-testid="stDialog"] .so-icon svg {{stroke:{d['text']};}}
 code {{background:{d['panel2']} !important; color:#9db4ff !important;}}
 </style>"""
 
 
 def patch_plotly() -> None:
-    """Makes every chart follow the current mode without touching each chart's code."""
-    from streamlit.delta_generator import DeltaGenerator as DG
-    if getattr(DG.plotly_chart, "_sf_themed", False):
-        return
-    orig = DG.plotly_chart
+    """Makes every chart follow the current mode without touching each chart's code.
 
-    def themed(self, fig, *args, **kwargs):
+    The app calls st.plotly_chart, which Streamlit binds when it is imported, so the function itself is replaced here
+    (patching the DeltaGenerator method alone does not reach it)."""
+    if getattr(st.plotly_chart, "_sf_themed", False):
+        return
+    orig = st.plotly_chart
+
+    def themed(fig, *args, **kwargs):
         if is_dark():
             fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                              font_color=DARK["text"])
+                              font_color=DARK["text"], legend_font_color=DARK["text"])
+            fig.update_xaxes(gridcolor=DARK["grid"], zerolinecolor=DARK["grid"], linecolor=DARK["grid"],
+                             tickfont_color=DARK["axis"], title_font_color=DARK["axis"])
+            fig.update_yaxes(gridcolor=DARK["grid"], zerolinecolor=DARK["grid"], linecolor=DARK["grid"],
+                             tickfont_color=DARK["axis"], title_font_color=DARK["axis"])
             kwargs.setdefault("theme", None)
-        return orig(self, fig, *args, **kwargs)
+        else:   # light mode keeps Streamlit's look; only the text and grid colours are set to the app palette
+            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font_color=LIGHT["text"])
+            fig.update_xaxes(gridcolor=LIGHT["grid"], tickfont_color=LIGHT["axis"], title_font_color=LIGHT["axis"])
+            fig.update_yaxes(gridcolor=LIGHT["grid"], tickfont_color=LIGHT["axis"], title_font_color=LIGHT["axis"])
+        return orig(fig, *args, **kwargs)
 
     themed._sf_themed = True
-    DG.plotly_chart = themed
+    st.plotly_chart = themed

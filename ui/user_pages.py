@@ -8,7 +8,7 @@ from backend.analysis import arch_for, build_check, headline, severity
 from backend.data import get_timeline, load_cohort, load_labels
 from backend.data import has_data, has_labels, stamp
 from config import CLASS_COLORS, DISCLAIMER, FLAT_AI, GAP_POINTS, HIGH_AI, LEFT_COLOR, MODEL_PATH, RECOMMEND, RIGHT_COLOR
-from backend import auth, ingest, recordings
+from backend import auth, db, ingest, recordings
 from backend.model import fit_final, predict_person
 from backend.analysis import plain_words
 from backend.data import explain_flags
@@ -107,8 +107,22 @@ def _linked_view(pid: int):
                                    "Severity": [sev_label or "-"]}), hide_index=True)
 
 
-CLASS_TEXT = {"Normal": "Normal arches", "Unilateral": "One flat foot (unilateral)", "Bilateral": "Both feet flat (bilateral)"}
-CLASS_ADVICE = {"Normal": "Your walking pressure looks normal. Nothing further is suggested from this screening.", "Unilateral": RECOMMEND["mixed"], "Bilateral": RECOMMEND["flat"]}
+CLASS_HEADLINE = {"Normal": "No Flat Foot Detected", "Unilateral": "Possible Flat Foot on One Side", "Bilateral": "Possible Flat Foot on Both Sides"}
+CLASS_SUMMARY = {
+    "Normal": "Your walking measurements are most consistent with the non-flat-foot category in our screening model.",
+    "Unilateral": "Your walking measurements are most consistent with a flat foot pattern affecting one foot in our screening model.",
+    "Bilateral": "Your walking measurements are most consistent with a flat foot pattern affecting both feet in our screening model."}
+CLASS_BAR = {"Normal": "No Flat Foot", "Unilateral": "Flat Foot on One Side", "Bilateral": "Flat Foot on Both Sides"}
+CLASS_ADVICE = {
+    "Normal": "No flat foot pattern was identified by this screening model. If you experience persistent foot pain, discomfort or "
+              "difficulty walking, consider seeking advice from a qualified healthcare professional.",
+    "Unilateral": "Your measurements suggest a possible flat foot pattern affecting one foot. Consider seeking a professional foot "
+                  "assessment for further evaluation.",
+    "Bilateral": "Your measurements suggest a possible flat foot pattern affecting both feet. Consider seeking a professional foot "
+                 "assessment for further evaluation."}
+FEET_ICON = ("<svg width='34' height='34' viewBox='0 0 24 24' fill='none' stroke='#152c70' stroke-width='1.6'>"
+             "<ellipse cx='8' cy='9' rx='3' ry='5'/><ellipse cx='8' cy='18' rx='2' ry='2.2'/>"
+             "<ellipse cx='16.5' cy='6.5' rx='3' ry='5'/><ellipse cx='16.5' cy='15.5' rx='2' ry='2.2'/></svg>")
 
 
 @st.cache_resource(show_spinner="Preparing the screening model...")
@@ -120,63 +134,102 @@ def _model(coh_mtime: float, lab_mtime: float):
     return fit_final(load_cohort(), load_labels(), "B", "Random Forest")
 
 
+def _model_accuracy():
+    """Overall accuracy of the screening model from the saved evaluation (None if it has not been run)."""
+    try:
+        ev = db.load_evaluation()
+        return ev["configs"]["B"][ev["best"]["B"]]["mean"]["accuracy"]
+    except Exception:
+        return None
+
+
+def _foot_card(title: str, row: dict, side: str) -> str:
+    fore, mid, rear = (row.get(f"{side}_{z}_load_pct") for z in ("forefoot", "midfoot", "rearfoot"))
+    if mid is None or pd.isna(mid):
+        return ""
+    return (f"<div class='res-foot'><div class='res-h'>{title}</div><div class='res-sub'>Arch area load</div>"
+            f"<div class='res-big'>{mid:.1f}%</div><div class='res-line'></div>"
+            f"<div class='res-row'><span>Front of foot</span><span>{fore:.1f}%</span></div>"
+            f"<div class='res-row'><span>Heel</span><span>{rear:.1f}%</span></div></div>")
+
+
 def _upload_view(rec: dict):
     row, coh = rec["row"], load_cohort()
-    st.caption(f"Your recording · uploaded {pd.Timestamp(rec['created'], unit='s').strftime('%d %b %Y')}")
+    when = pd.Timestamp(rec["created"], unit="s")
+    st.caption(f":material/calendar_today: Recording uploaded on {when.day} {when:%B %Y}")
     probs = None
     if coh is not None and has_data() and has_labels():
         probs = predict_person(_model(stamp(), stamp()), row)
-    a, b = st.columns([1, 1.6])
-    with a.container(border=True, height=330):
-        card_title("Your screening estimate")
-        if probs:
-            top = max(probs, key=probs.get)
-            st.markdown(f"<div class='big-result'>{CLASS_TEXT[top]}</div>", unsafe_allow_html=True)
-            st.caption(f"The model's confidence: {probs[top]:.0%}")
-            st.caption("Estimated from how your weight is spread across each foot while walking. In our study the model is right "
-                       "about 7 times in 10, so treat it as a first look only.")
-        else:
-            st.info("The screening model is not available yet.")
-    with b.container(border=True, height=330):
-        card_title("How likely each result is")
-        if probs:
-            fig = go.Figure(go.Bar(x=[probs[c] * 100 for c in CLASS_TEXT], y=[CLASS_TEXT[c] for c in CLASS_TEXT], orientation="h",
-                                   marker_color=["#2b6cb0", "#dd9f20", "#d1495b"],
-                                   text=[f"{probs[c]:.0%}" for c in CLASS_TEXT], textposition="outside"))
-            fig.update_layout(height=270, margin=dict(l=0, r=30, t=5, b=0), xaxis=dict(range=[0, 110], title="Chance (%)"),
-                              yaxis=dict(autorange="reversed"))
-            st.plotly_chart(fig, key="my-probs")
+    if not probs:
+        st.info("The screening model is not available yet.")
+    else:
+        top = max(probs, key=probs.get)
+        with st.container(border=True):
+            st.caption("Your Screening Result")
+            st.markdown(f"<div class='res-head'><div class='res-icon'>{FEET_ICON}</div><div><div class='res-title'>{CLASS_HEADLINE[top]}</div>"
+                        f"<div class='res-prob'>Model-Estimated Probability: {probs[top]:.0%}</div></div></div>", unsafe_allow_html=True)
+            st.divider()
+            st.write(CLASS_SUMMARY[top])
+            st.caption("This is a preliminary screening result, not a medical diagnosis. The probabilities are model estimates and "
+                       "have not been clinically validated.", icon=":material/info:")
+            if probs[top] < 0.5:
+                st.caption("The model is not very confident about this result: its highest probability is below 50%.")
+            with st.expander("How reliable is this result?"):
+                acc = _model_accuracy()
+                share = f"approximately {acc * 100:.0f}% overall classification accuracy" if acc else "moderate overall classification accuracy"
+                st.write("In our study, the model achieved {share}, although its ability to identify flat foot on one side was limited.")
 
-    c1, c2 = st.columns(2)
-    with c1.container(border=True):
-        card_title("In plain words")
-        for line in plain_words(row, coh):
-            st.markdown(line)
-    with c2.container(border=True):
-        card_title("Where your load goes")
-        load_split_chart(row, "my")
-        if probs:
-            st.markdown("**What to do next**")
-            st.write(CLASS_ADVICE[max(probs, key=probs.get)])
-        st.caption(DISCLAIMER)
+        with st.container(border=True):
+            card_title("Your Screening Probabilities")
+            html = ""
+            for c, colour in zip(CLASS_BAR, ("#2b6cb0", "#dd9f20", "#d1495b")):
+                html += (f"<div class='dist-row'><span>{CLASS_BAR[c]}</span><b>{probs[c]:.0%}</b></div>"
+                         f"<div class='dist-track'><div class='dist-fill' style='width:{probs[c] * 100:.1f}%;background:{colour}'></div></div>")
+            st.markdown(html, unsafe_allow_html=True)
 
     with st.container(border=True):
-        card_title("Pressure maps")
-        show_maps(rec["maps"], "my")
-    if len(rec["tl"]):
+        card_title("Understanding Your Results")
+        l, r = st.columns(2)
+        l.markdown(_foot_card("Left Foot", row, "L"), unsafe_allow_html=True)
+        r.markdown(_foot_card("Right Foot", row, "R"), unsafe_allow_html=True)
+        lm, rm = row.get("L_midfoot_load_pct"), row.get("R_midfoot_load_pct")
+        if all(m is not None and not pd.isna(m) for m in (lm, rm)):
+            st.divider()
+            gap = abs(lm - rm)
+            if round(gap, 1) == 0:
+                st.write("Your left and right feet carry the same load through the arch area.")
+            else:
+                hi, lo = ("right", "left") if rm > lm else ("left", "right")
+                st.write(f"Your {hi} foot carries {gap:.1f} percentage points more load through the arch area than your {lo} foot.")
+
+    with st.container(border=True):
+        card_title("Your Foot Load Distribution")
+        load_split_chart(row, "my", plain=True)
+
+    if probs:
         with st.container(border=True):
-            card_title("Gait pressure timeline")
-            timeline_chart(rec["tl"], "my-tl")
+            card_title("Recommended Next Steps")
+            st.write(CLASS_ADVICE[top])
+
+    with st.expander("Your Foot Pressure Maps"):
+        st.write("See how pressure is distributed across your feet.")
+        show_maps(rec["maps"], "my", plain=True)
+    if len(rec["tl"]):
+        with st.expander("Pressure During Walking"):
+            st.write("Explore how pressure changes throughout each step.")
+            timeline_chart(rec["tl"], "my-tl", plain=True)
     for sev, txt in explain_flags(row.get("flags", "")):
         show_flag(sev, txt)
 
 
 def _uploader(has_result: bool):
-    st.markdown("&nbsp;")
-    with st.expander("Upload a new recording" if has_result else "Upload your recording", expanded=not has_result):
-        st.write("Drop your **CSV files**: the left walk (like `10_L_T7.csv`), the right walk (`10_R_T8.csv`) "
-                 "and the standing scan (`10_Static.csv`). Your result appears straight away and is saved to your account.")
-        files = st.file_uploader("CSV files", type="csv", accept_multiple_files=True, key="my_files")
+    st.write("")
+    with st.expander("Upload a New Recording" if has_result else "Upload Your Recording", expanded=not has_result):
+        st.write("Upload the three CSV files provided during your foot assessment to generate a screening result.")
+        st.markdown("- Left foot walking recording\n- Right foot walking recording\n- Standing recording (both feet)")
+        st.caption("File names look like `10_L_T7.csv`, `10_R_T8.csv` and `10_Static.csv`.")
+        files = st.file_uploader("CSV files", type="csv", accept_multiple_files=True, key="my_files", label_visibility="collapsed")
+        st.caption("Your screening result will be processed and saved to your account.")
         if not files:
             return
         sig = tuple(sorted((f.name, f.size) for f in files))
@@ -196,7 +249,8 @@ def _uploader(has_result: bool):
 def page_user():
     if not require_role("participant"):
         return
-    st.title("My Result")
+    st.title("My Results")
+    st.caption("Understand your foot assessment and walking pressure patterns.")
     uid = current_user()["id"]
     me = auth.get_user(uid)
     rec = recordings.load(uid)

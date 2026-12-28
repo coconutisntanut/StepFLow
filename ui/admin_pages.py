@@ -16,7 +16,7 @@ from backend.data import (build_maps, build_maps_cached, has_data, has_labels, l
                           rebuild_cohort, stamp)
 from config import CLASS_COLORS, FLAT_AI, HIGH_AI, LEFT_COLOR, RIGHT_COLOR
 from ui.auth_pages import require_role
-from ui.components import card_title, class_label, go_report, render_report, tidy
+from ui.components import arch_type, card_title, class_label, go_report, render_report, tidy
 
 
 def page_cohort():
@@ -148,101 +148,197 @@ def _run_training():
     st.cache_data.clear()
     st.rerun()
 
+TARGET_F1, TARGET_UNILATERAL_RECALL = 0.80, 0.70   # the project targets for Configuration B (Section 3.5.1 of the report)
+WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
+
+
+def _w(n: int) -> str:
+    return WORDS.get(n, str(n))
+
 
 def _supervised_block():
     ev = db.load_evaluation()
-    st.subheader("Supervised classification: Normal / Unilateral / Bilateral")
     if ev is None:
         st.info("The models have not been trained yet. Press the button to train and cross-validate them.")
         if st.button("Train and evaluate now", type="primary"):
             _run_training()
         return
     cc = ev["class_counts"]
-    st.caption(f"{ev['n_participants']} participants ({ev['n_feet']} feet): Normal {cc['Normal']} (high arches counted as normal), "
-               f"Unilateral {cc['Unilateral']}, Bilateral {cc['Bilateral']}. Participant-wise stratified {ev['folds']}-fold cross-validation "
-               f"repeated {ev['repeats']} times; hyperparameters chosen by a grid search inside each training part (nested). "
-               "Labels come from Fair's arch index.")
-    tabs = st.tabs([f"Config {k}: {v}" for k, v in CONFIGS.items()])
+    n_models = len(ev["configs"]["B"])
+    with st.container(border=True):
+        card_title("Evaluation Overview")
+        top = st.columns(3)
+        top[0].metric("Participants", ev["n_participants"])
+        top[1].metric("Feet Analysed", ev["n_feet"])
+        top[2].metric("Classifiers", n_models)
+        bot = st.columns(3)
+        bot[0].metric("Outer CV Folds", f"{ev['folds']} × {ev['repeats']}")
+        bot[1].metric("Inner CV Folds", ev["inner_folds"])
+        bot[2].metric("Feature Configurations", len(ev["configs"]))
+        st.divider()
+        st.write(f"The classification models were evaluated using data from {ev['n_participants']} participants ({ev['n_feet']} feet), "
+                 f"comprising {cc['Normal']} Normal, {_w(cc['Unilateral'])} Unilateral Flat Foot and {cc['Bilateral']} Bilateral Flat Foot cases. "
+                 f"Nested, participant-wise stratified cross-validation was performed using {_w(ev['folds'])} outer folds repeated "
+                 f"{_w(ev['repeats'])} times and a {_w(ev['inner_folds'])}-fold inner grid search for hyperparameter optimisation. "
+                 "Reference class labels were derived from the footprint-based Arch Index.")
+
+    st.markdown("#### Three-Class Flat Foot Classification")
+    labels = {"A": "Configuration A: Arch Index + Demographics", "B": "Configuration B: Walking Pressure + Demographics"}
+    tabs = st.tabs([labels[k] for k in CONFIGS])
     for tab, cfg in zip(tabs, ("A", "B")):
         with tab:
             res = ev["configs"][cfg]
-            if cfg == "A":
-                st.info("The class labels are a rule on the arch index (flat above 0.26, one or two flat feet), so a model that is given the "
-                        "arch index can only show that it recovers that rule. Read this tab as a sanity check, not as discovery.")
-            else:
-                st.info("The arch index is NOT given to the model. It learns from the walking recording and participant age and BMI alone. "
-                        "This is the real learning task, and what the participant upload uses.")
-            rows = []
-            for m, v in res.items():
-                mu, sd = v["mean"], v["sd"]
-                rows.append({"Model": m, "Accuracy": f"{mu['accuracy']:.3f} ± {sd['accuracy']:.3f}", "Precision": f"{mu['precision']:.3f}",
-                             "Recall": f"{mu['recall']:.3f}", "F1 (macro)": f"{mu['f1']:.3f} ± {sd['f1']:.3f}",
-                             "Specificity": f"{mu['specificity']:.3f}", "Kappa": f"{mu['kappa']:.3f}",
-                             "AUC (OvR)": "-" if mu["auc"] != mu["auc"] else f"{mu['auc']:.3f}"})
-            if cfg == "A":
-                rows.append({"Model": "Rule on the arch index (reference)", "Accuracy": "1.000 (by construction)", "Precision": "1.000",
-                             "Recall": "1.000", "F1 (macro)": "1.000", "Specificity": "1.000", "Kappa": "1.000", "AUC (OvR)": "-"})
-            else:
-                rows.append({"Model": "Always guess Normal (reference)", "Accuracy": f"{ev['majority_baseline']:.3f}", "Precision": "-",
-                             "Recall": "-", "F1 (macro)": "-", "Specificity": "-", "Kappa": "0.000", "AUC (OvR)": "0.500"})
-            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
             best = ev["best"][cfg]
-            left, right = st.columns(2)
-            with left:
-                pick = st.selectbox("Confusion matrix (average over the test folds)", list(res), index=list(res).index(best), key=f"cm_{cfg}")
-                cm = pd.DataFrame(res[pick]["confusion"], index=CLASSES, columns=CLASSES)
-                fig = px.imshow(cm.round(1), text_auto=True, color_continuous_scale="Blues", labels=dict(x="Predicted", y="Actual"))
-                fig.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0), coloraxis_showscale=False)
-                st.plotly_chart(fig, use_container_width=True)
-            with right:
-                st.markdown(f"**Per class: {pick}**")
-                pc = pd.DataFrame(res[pick]["per_class"]).T.round(2)
-                pc.columns = ["Precision", "Recall", "F1"]
-                st.dataframe(pc)
-                st.caption("Tuned settings (most chosen across folds): " + ", ".join(f"{k.split('__')[-1]} = {v}" for k, v in res[pick]["best_params"].items()))
+            if cfg == "A":
+                st.info("Configuration A includes the Arch Index, which was also used to establish the reference class labels. Therefore, this "
+                        "configuration evaluates the models' ability to reproduce the predefined classification rule rather than independent "
+                        "screening performance.")
+            else:
+                st.info("Configuration B excludes the Arch Index and uses walking-pressure and demographic features to evaluate classification "
+                        "performance without direct reliance on the labelling variable.")
+
+            mu = res[best]["mean"]
+            uni = res[best]["per_class"]["Unilateral"]["recall"]
+            with st.container(border=True):
+                head = st.columns([3, 1])
+                with head[0]:
+                    card_title(best)
+                head[1].caption("Selected model")
+                m = st.columns(4)
+                m[0].metric("Accuracy", f"{mu['accuracy'] * 100:.1f}%")
+                m[1].metric("Macro F1-score", f"{mu['f1']:.3f}")
+                m[2].metric("AUC (OvR)", f"{mu['auc']:.3f}")
+                m[3].metric("Unilateral Recall", f"{uni:.3f}")
+                st.caption(f"Highest macro F1-score among the evaluated Configuration {cfg} classifiers.")
+                if cfg == "B":
+                    if mu["f1"] >= TARGET_F1 and uni >= TARGET_UNILATERAL_RECALL:
+                        st.success("The predefined macro F1-score and unilateral recall targets were achieved.")
+                    else:
+                        st.warning("The predefined macro F1-score and unilateral recall targets were not achieved.")
+
+            rows = []
+            for name, v in res.items():
+                mean, sd = v["mean"], v["sd"]
+                rows.append({"Model": name, "Accuracy": f"{mean['accuracy']:.3f} ± {sd['accuracy']:.3f}",
+                             "Macro Precision": f"{mean['precision']:.3f}", "Macro Recall": f"{mean['recall']:.3f}",
+                             "Macro F1-score": f"{mean['f1']:.3f} ± {sd['f1']:.3f}", "Macro Specificity": f"{mean['specificity']:.3f}",
+                             "Cohen's κ": f"{mean['kappa']:.3f}",
+                             "AUC (OvR)": "-" if mean["auc"] != mean["auc"] else f"{mean['auc']:.3f}"})
+            if cfg == "A":
+                rb = ev["rule_baseline"]["accuracy"]  # the rule reproduces its own labels, so every metric (AUC included) equals this
+                v = f"{rb:.3f}" if rb == 1.0 else "-"
+                rows.append({"Model": "Arch Index-Based Rule Baseline", "Accuracy": f"{rb:.3f}", "Macro Precision": v,
+                             "Macro Recall": v, "Macro F1-score": v, "Macro Specificity": v, "Cohen's κ": v, "AUC (OvR)": v})
+            else:
+                rows.append({"Model": "Always guess Normal (reference)", "Accuracy": f"{ev['majority_baseline']:.3f}", "Macro Precision": "-",
+                             "Macro Recall": "-", "Macro F1-score": "-", "Macro Specificity": "-", "Cohen's κ": "0.000", "AUC (OvR)": "0.500"})
+            with st.container(border=True):
+                card_title("Classifier Performance Comparison")
+                st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+                if cfg == "A":
+                    st.caption("The Arch Index-based rule defines the reference labels, so it reproduces them exactly and every metric, "
+                               "including AUC, is 1.000 by construction.")
+
+            with st.container(border=True):
+                card_title("Classification Performance")
+                names = list(res)
+                fig = go.Figure()
+                for label, k, colour in (("Accuracy", "accuracy", "#2b6cb0"), ("Macro F1-score", "f1", "#8aa5b8")):
+                    vals = [res[n]["mean"][k] * 100 for n in names]
+                    fig.add_bar(y=names, x=vals, name=label, orientation="h", marker_color=colour,
+                                text=[f"{v:.1f}%" for v in vals], textposition="outside", cliponaxis=False)
+                fig.update_layout(barmode="group", height=90 * len(names) + 90, margin=dict(l=0, r=60, t=10, b=0),
+                                  xaxis=dict(range=[0, 100], title="Score (%)"), yaxis=dict(autorange="reversed"),
+                                  legend=dict(orientation="h", y=-0.2, title=None))
+                st.plotly_chart(fig, key=f"perf_{cfg}")
+
+            with st.container(border=True):
+                card_title("Confusion Matrix and Per-Class Performance")
+                pick = st.selectbox("Classifier", list(res), index=list(res).index(best), key=f"cm_{cfg}", label_visibility="collapsed")
+                left, right = st.columns(2)
+                with left:
+                    st.markdown("**Mean Confusion Matrix**")
+                    cm = pd.DataFrame(res[pick]["confusion"], index=CLASSES, columns=CLASSES)
+                    fig = px.imshow(cm.round(1), text_auto=True, color_continuous_scale="Blues",
+                                    labels=dict(x="Predicted Class", y="Actual Class"))
+                    fig.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0), coloraxis_showscale=False)
+                    st.plotly_chart(fig, key=f"cmplot_{cfg}")
+                with right:
+                    st.markdown(f"**Per-Class Performance: {pick}**")
+                    pc = pd.DataFrame(res[pick]["per_class"]).T.round(2)
+                    pc.columns = ["Precision", "Recall", "F1-score"]
+                    st.dataframe(pc)
+                    st.caption("Most Frequently Selected Hyperparameters: "
+                               + ", ".join(f"{k.split('__')[-1]} = {v}" for k, v in res[pick]["best_params"].items()))
+
     s, bs = ev["stability"], ev["borderline_split"]
-    st.markdown(f"**How firm are the labels?** When Fair's toe cut moves about 8 mm, {s['toward_heel']:.0%} (towards the heel) and "
-                f"{s['toward_toes']:.0%} (towards the toes) of participants keep their class; {s['feet_borderline']} of {ev['n_feet']} feet change class "
-                f"(marked borderline). The walking-only {bs['model']} is right for {bs['stable_acc']:.0%} of the {bs['n_stable']} participants whose "
-                f"labels are firm and {bs['borderline_acc']:.0%} of the {bs['n_borderline']} borderline ones.")
-    if st.button("Re-run training and evaluation"):
-        _run_training()
-    st.divider()
+    n_feet, n_border = ev["n_feet"], s["feet_borderline"]
+    with st.container(border=True):
+        card_title("Arch Index Label Stability")
+        c = st.columns(2)
+        c[0].metric("Stable Foot Classifications", f"{s['feet_stable']:.1%}")
+        c[0].caption(f"{n_feet - n_border} of {n_feet} feet")
+        c[1].metric("Borderline Feet", n_border)
+        c[1].caption(f"{n_border / n_feet:.1%} of all feet")
+        st.divider()
+        st.markdown(f"**Configuration B {bs['model']} accuracy**")
+        html = ""
+        for text, acc, n in (("Stable-label participants", bs["stable_acc"], bs["n_stable"]),
+                             ("Participants with borderline feet", bs["borderline_acc"], bs["n_borderline"])):
+            html += (f"<div class='dist-row'><span>{text}</span><b>{acc:.1%}</b></div>"
+                     f"<div class='dist-track'><div class='dist-fill' style='width:{acc * 100:.1f}%;background:#486581'></div></div>"
+                     f"<div class='dist-note'>n = {n}</div>")
+        st.markdown(html, unsafe_allow_html=True)
+        heel, toes = s["toward_heel"], s["toward_toes"]
+        part = f"{heel:.1%}" if round(heel, 3) == round(toes, 3) else f"{heel:.1%} (towards the heel) and {toes:.1%} (towards the toes)"
+        st.caption("Label stability was assessed by shifting the toe-cut position approximately 8 mm towards the heel and towards the toes. "
+                   f"{part} of participants kept their class in each direction. This assessment evaluates segmentation sensitivity "
+                   "rather than clinical diagnostic validity.")
 
 
-def page_check():
-    if not require_role("admin"):
-        return
-    st.title("Model Evaluation")
-    _supervised_block()
-    st.write("Fair measured each foot's **arch index** (flat above 0.26, high below 0.21) from the footprint. "
-             "Here we test whether the **FreeStep midfoot load** from the walking pass can estimate it, "
-             "so a new participant could be screened from the extracted file alone.")
+def _estimation_block():
+    ev = db.load_evaluation()
+    st.write("The **Reference Arch Index** was calculated from each foot's footprint (flat above 0.26, high below 0.21) and is the reference standard. "
+             "This exploratory analysis tests whether the **FreeStep midfoot load** from the walking pass can estimate it. It is separate from "
+             "the Random Forest three-class classification.")
     if not has_data() or not has_labels():
         st.info("Needs the participants and labels tables in the database.")
         return
     chk = build_check(stamp(), stamp())
     if chk is None:
-        st.info("The labels table needs the columns from Fair's table (L_arch_index, L_class, R_arch_index, R_class).")
+        st.info("The labels table needs the columns L_arch_index, L_class, R_arch_index and R_class.")
         return
     feet = chk["feet"]
     rho = feet["mid"].corr(feet["ai"], method="spearman")
     flat = feet["fair_class"] == "flat"
     ok = feet["est_class"] == feet["fair_class"]
+    agree = f"{ok.mean() * 100:.0f}%"
+    acc_main = f"{ev['configs']['B'][ev['best']['B']]['mean']['accuracy'] * 100:.1f}%" if ev else "-"
+    st.markdown("| | Primary model evaluation | Supplementary analysis |\n|---|---|---|\n"
+                f"| Unit analysed | {len(feet) // 2} participants | {len(feet)} feet |\n"
+                "| Classes | Normal, Unilateral, Bilateral | High Arch, Normal Arch, Flat Foot |\n"
+                "| Method | Walking-pressure and demographic features | Midfoot load-based estimation |\n"
+                f"| Headline result | Random Forest accuracy: {acc_main} | Foot-level agreement: approximately {agree} |\n"
+                "| Status | Main research experiment | Supplementary exploratory analysis |")
+    st.caption("These are two different experiments, so the two percentages must not be compared with each other. "
+               "In this analysis both feet of a participant are always left out together when the estimate is made.")
     c = st.columns(4)
-    c[0].metric("Feet with a label", len(feet))
-    c[1].metric("Correlation (Spearman)", f"{rho:.2f}", help="1 = perfect, 0 = none. Midfoot load vs Fair's arch index")
-    c[2].metric("Flat vs not flat (AUC)", f"{rank_auc(feet['mid'], flat):.2f}",
+    c[0].metric("Labelled Feet", len(feet))
+    c[1].metric("Spearman's Rank Correlation", f"{rho:.2f}", help="1 = perfect, 0 = none. Midfoot load vs the Reference Arch Index")
+    c[2].metric("Binary Flat Foot Detection (AUC)", f"{rank_auc(feet['mid'], flat):.2f}",
                 help="1.0 perfect, 0.5 guessing. How well midfoot load separates flat feet from the rest")
-    c[3].metric("3-class agreement", f"{ok.mean() * 100:.0f}%",
-                help="Estimated class (high / normal / flat) equals Fair's class. Each person is predicted from the other people only")
+    c[3].metric("Foot-Level Arch Type Agreement", agree,
+                help="Estimated Arch Type (high / normal / flat) equals the Reference Arch Type. Each person is predicted from the other people only")
 
-    cmap = {"flat": "#d1495b", "normal": "#2b6cb0", "high": "#dd9f20"}
-    fig = px.scatter(feet, x="mid", y="ai", color="fair_class", color_discrete_map=cmap,
+    st.markdown("**Relationship Between Midfoot Load and Arch Index**")
+    cmap = {"Flat Foot": "#d1495b", "Normal Arch": "#2b6cb0", "High Arch": "#dd9f20"}
+    plot = feet.assign(fair_class=feet["fair_class"].map(arch_type))
+    fig = px.scatter(plot, x="mid", y="ai", color="fair_class", color_discrete_map=cmap,
                      hover_data=["participant_id", "Foot", "borderline"],
-                     labels={"mid": "Midfoot share of load (%)", "ai": "Fair's arch index", "fair_class": "Fair's class"})
+                     labels={"mid": "Midfoot Load (%)", "ai": "Reference Arch Index", "fair_class": "Reference Arch Type",
+                             "participant_id": "Participant ID", "Foot": "Foot Side", "borderline": "Borderline Status"})
     xs = np.array([feet["mid"].min(), feet["mid"].max()])
-    fig.add_trace(go.Scatter(x=xs, y=chk["slope"] * xs + chk["intercept"], mode="lines", name="Fitted line",
+    fig.add_trace(go.Scatter(x=xs, y=chk["slope"] * xs + chk["intercept"], mode="lines", name="Fitted Regression Line",
                              line=dict(color="#52606d", dash="dash")))
     for y in (HIGH_AI, FLAT_AI):
         fig.add_hline(y=y, line_color="#cbd2d9", line_width=1)
@@ -251,86 +347,134 @@ def page_check():
 
     order = ["high", "normal", "flat"]
     tab = pd.crosstab(feet["fair_class"], feet["est_class"]).reindex(index=order, columns=order, fill_value=0)
-    tab.index.name = "Fair says (down) / estimate says (across)"
-    left, right = st.columns([1, 1.4])
-    left.markdown("**Agreement table**")
-    left.dataframe(tab)
+    tab.index = [arch_type(i) for i in tab.index]
+    tab.columns = [f"Estimated: {arch_type(i)}" for i in tab.columns]
+    tab.index.name = "Reference Arch Type"
+    st.markdown("**Foot-Level Arch Type Confusion Matrix**")
+    st.dataframe(tab, width="stretch")
+    st.caption(f"{int(ok.sum())} of {len(feet)} foot-level estimates agree with their reference arch types.")
     miss = feet[~ok].copy()
     miss["Borderline"] = miss["borderline"]
-    right.markdown(f"**Feet where the estimate disagrees ({len(miss)})**")
-    right.dataframe(miss[["participant_id", "Foot", "fair_class", "est_class", "ai", "est_ai", "Borderline"]].rename(columns={
-        "participant_id": "ID", "fair_class": "Fair", "est_class": "Estimate", "ai": "Arch index", "est_ai": "Estimated"}).round(3),
-        hide_index=True)
-    st.caption("Honest limits: 52 people and one midfoot number per foot. The estimate is a screening hint to speed up review, "
-               "not a diagnosis. The arch index from Fair stays the reference.")
+    miss["fair_class"] = miss["fair_class"].map(arch_type)
+    miss["est_class"] = miss["est_class"].map(arch_type)
+    if st.toggle(f"Show Disagreement Records ({len(miss)} Feet)", key="show_disagree"):
+        st.caption("Detailed comparison of reference and estimated arch types.")
+        st.dataframe(miss[["participant_id", "Foot", "fair_class", "est_class", "ai", "est_ai", "Borderline"]].rename(columns={
+            "participant_id": "Participant ID", "Foot": "Foot Side", "fair_class": "Reference Arch Type", "est_class": "Estimated Arch Type",
+            "ai": "Reference Arch Index", "est_ai": "Estimated Arch Index", "Borderline": "Borderline Status"}).round(3), hide_index=True)
+    st.markdown("**Analysis Limitations**")
+    st.caption("The analysis uses 52 participants and one midfoot value per foot. The estimate is exploratory and is not a diagnosis. "
+               "The footprint-derived Arch Index remains the reference.")
+
+
+def page_check():
+    if not require_role("admin"):
+        return
+    st.title("Model Evaluation")
+    st.caption("Performance assessment of machine learning models for three-class flat foot classification.")
+    _supervised_block()
+    with st.expander("Supplementary Arch Index Estimation Analysis"):
+        _estimation_block()
+    with st.expander("Model Training and Evaluation Controls"):
+        st.warning("Retraining takes about 3 minutes and replaces the saved evaluation results shown in this application. "
+                   "Avoid retraining unnecessarily, for example just before a presentation.")
+        sure = st.checkbox("I understand that the saved evaluation results will be replaced", key="retrain_ok")
+        if st.button("Retrain and Evaluate Models", disabled=not sure):
+            st.session_state["retrain_ok"] = False
+            _run_training()
+
+CHECK_ON = ("<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='#1a7f37' stroke-width='2' stroke-linecap='round'>"
+            "<circle cx='12' cy='12' r='9'/><path d='M8 12.5l3 3 5-6'/></svg>")
+CHECK_OFF = ("<svg width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='#9aa5b1' stroke-width='2'>"
+             "<circle cx='12' cy='12' r='9'/></svg>")
+REQUIRED = (("L", "Left Foot Walking Trial", "[ID]_L_T[number].csv"),
+            ("R", "Right Foot Walking Trial", "[ID]_R_T[number].csv"),
+            ("S", "Standing Scan (Both Feet)", "[ID]_Static.csv"))
 
 
 def page_upload():
     if not require_role("admin"):
         return
-    st.title("Upload & extract")
-    st.write("Drop in **one participant's CSV files**: the left walk (`10_L_T7.csv`), the right walk "
-             "(`10_R_T8.csv`) and the standing scan (`10_Static.csv`). The numbers are extracted and shown below.")
-    files = st.file_uploader("CSV files", type="csv", accept_multiple_files=True)
-    if not files:
-        return
+    st.title("Data Upload")
+    st.caption("Upload and process participant biomechanical data.")
 
-    parsed = {}
-    problems = []
-    for f in files:
-        m = F.FNAME.match(f.name)
-        if not m:
-            problems.append(f"'{f.name}' does not look like a participant file (expected names like 10_L_T7.csv).")
-            continue
-        kind = "S" if m.group(4) else m.group(2).upper()
-        parsed.setdefault(kind, []).append((int(m.group(1)), f))
-    ids = {pid for lst in parsed.values() for pid, _ in lst}
-    if len(ids) > 1:
-        problems.append(f"These files belong to different participants ({sorted(ids)}). Upload one participant at a time.")
-    for kind, name in (("L", "left walk"), ("R", "right walk"), ("S", "standing scan")):
-        n = len(parsed.get(kind, []))
-        if n != 1:
-            problems.append(f"Need exactly one {name} file, found {n}.")
-    if problems:
+    parsed, problems = {}, []
+    with st.container(border=True):
+        card_title("Upload Participant Data")
+        st.write("Upload the three required CSV files exported from FreeStep for a single participant.")
+        slot = st.empty()  # the checklist is filled in below, once we know which files were chosen
+        files = st.file_uploader("Participant CSV Files", type="csv", accept_multiple_files=True, label_visibility="collapsed")
+        for f in files or []:
+            m = F.FNAME.match(f.name)
+            if not m:
+                problems.append(f"'{f.name}' does not look like a participant file (expected names like 10_L_T7.csv).")
+                continue
+            kind = "S" if m.group(4) else m.group(2).upper()
+            parsed.setdefault(kind, []).append((int(m.group(1)), f))
+        rows = ""
+        for kind, label, pattern in REQUIRED:
+            got = parsed.get(kind, [])
+            rows += (f"<div class='req-row'><div><b>{label}</b><br><span>{got[0][1].name if got else pattern}</span></div>"
+                     f"{CHECK_ON if len(got) == 1 else CHECK_OFF}</div>")
+        slot.markdown(f"<div class='req-box'><div class='req-title'>Required files</div>{rows}</div>", unsafe_allow_html=True)
+
+        ids = {pid for lst in parsed.values() for pid, _ in lst}
+        if len(ids) > 1:
+            problems.append(f"These files belong to different participants ({sorted(ids)}). Upload one participant at a time.")
+        for kind, label, _ in REQUIRED:
+            if len(parsed.get(kind, [])) > 1:
+                problems.append(f"Need exactly one {label} file, found {len(parsed[kind])}.")
         for p in problems:
             st.error(p)
+        ready = bool(files) and not problems and all(len(parsed.get(k, [])) == 1 for k, _, _ in REQUIRED)
+        if files and not problems and not ready:
+            st.caption("Waiting for the remaining files.")
+        if ready:
+            pid = ids.pop()
+            signature = tuple(sorted((f.name, f.size) for f in files))
+            if st.session_state.get("upload_sig") != signature:
+                with st.spinner("Reading the files..."):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        paths = {}
+                        for kind, lst in parsed.items():
+                            _, f = lst[0]
+                            p = Path(tmp) / f.name
+                            p.write_bytes(f.getvalue())
+                            paths[kind] = [str(p)]
+                        row = F.participant_row(pid, paths)
+                        tl_rows = F.timeline_rows(pid, paths)
+                        maps = build_maps(paths["L"][0], paths["R"][0], paths["S"][0])
+                st.session_state.update(upload_sig=signature, upload_row=row, upload_maps=maps,
+                                        upload_tl=pd.DataFrame(tl_rows, columns=F.TIMELINE_COLS))
+            st.success(f"Data extraction completed successfully for Participant {pid}.")
+    if not ready:
         return
 
-    pid = ids.pop()
-    signature = tuple(sorted((f.name, f.size) for f in files))
-    if st.session_state.get("upload_sig") != signature:
-        with st.spinner("Reading the files..."):
-            with tempfile.TemporaryDirectory() as tmp:
-                paths = {}
-                for kind, lst in parsed.items():
-                    _, f = lst[0]
-                    p = Path(tmp) / f.name
-                    p.write_bytes(f.getvalue())
-                    paths[kind] = [str(p)]
-                row = F.participant_row(pid, paths)
-                tl_rows = F.timeline_rows(pid, paths)
-                maps = build_maps(paths["L"][0], paths["R"][0], paths["S"][0])
-        st.session_state.update(upload_sig=signature, upload_row=row, upload_maps=maps,
-                                upload_tl=pd.DataFrame(tl_rows, columns=F.TIMELINE_COLS))
-
     row, maps = st.session_state["upload_row"], st.session_state["upload_maps"]
-    st.success(f"Extracted participant {pid}.")
     render_report(row, load_cohort(), None, maps, key="upload", tl=st.session_state.get("upload_tl"))
 
-    st.divider()
-    st.markdown("**Add to the cohort**")
     coh_now = db.read_table("participants")
     exists = coh_now is not None and pid in coh_now["participant_id"].values
-    if st.button(f"{'Replace' if exists else 'Add'} participant {pid} in the database"):
-        n = db.replace_participant(row, st.session_state.get("upload_tl"))
-        st.cache_data.clear()
-        st.success(f"Saved. The database now has {n} participants. A new participant has no arch index label until Fair's value is added.")
+    with st.container(border=True):
+        card_title("Cohort Database Management")
+        if exists:
+            st.warning(f"**Existing Participant Record**\n\nParticipant {pid} already exists in the cohort database. "
+                       "Updating this record will replace the existing extracted participant data.")
+            sure = st.checkbox("I confirm that I want to update the existing participant record.", key=f"upd_ok_{pid}")
+            go = st.button("Update Participant Record", type="primary", disabled=not sure)
+        else:
+            st.info(f"Participant {pid} is not in the cohort database yet. Adding the record includes this participant in the cohort.")
+            go = st.button("Add Participant to Cohort", type="primary")
+        if go:
+            n = db.replace_participant(row, st.session_state.get("upload_tl"))
+            st.cache_data.clear()
+            st.success(f"Saved. The database now has {n} participants. A new participant has no arch index label until its Reference Arch Index is added.")
 
 
 def page_report():
     if not require_role("admin"):
         return
-    st.title("Participant report")
+    st.title("Participant Report")
     df = load_cohort()
     if df is None:
         st.info("No participants.csv yet. Build it from the Cohort dashboard page.")
@@ -338,7 +482,7 @@ def page_report():
     ids = df["participant_id"].astype(int).tolist()
     if st.session_state.get("report_pid") not in ids:
         st.session_state["report_pid"] = ids[0]
-    pid = st.selectbox("Participant", ids, key="report_pid")
+    pid = st.selectbox("Select Participant", ids, key="report_pid", format_func=lambda i: f"Participant {i}")
     row = df[df["participant_id"] == pid].iloc[0].to_dict()
 
     labels = load_labels()
@@ -352,9 +496,6 @@ def page_report():
     if all(len(found.get(k, [])) == 1 for k in ("L", "R", "S")):
         maps = build_maps_cached(found["L"][0], found["R"][0], found["S"][0])
     render_report(row, df, lab_row, maps, key="report")
-    if maps is None:
-        st.caption("Pressure maps are shown when this participant's three raw CSV files are in a folder under this app.")
-
 
 def _set_page(n: int):
     st.session_state["admin_pg"] = n

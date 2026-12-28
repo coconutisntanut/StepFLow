@@ -234,7 +234,7 @@ section[data-testid="stSidebar"] .sf-label {
 div[data-testid="stVerticalBlockBorderWrapper"] {
     border: 1px solid #e2e8f0;
     box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
-    padding: .4rem .5rem;
+    padding: .7rem .8rem;
 }
 
 [data-testid="stMetricLabel"],
@@ -287,3 +287,129 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
 .st-key-rec_pager [data-testid="stColumn"] {
     min-width: 0 !important;
 }
+
+/* Participant report: profile card and Arch Index assessment */
+.prof-head {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.prof-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: #e8eef8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.prof-name {
+    font-size: 1.4rem;
+    font-weight: 650;
+}
+
+.prof-sub {
+    opacity: .65;
+}
+
+.prof-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 1.5rem;
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid rgba(128, 128, 128, .25);
+    margin-bottom: .4rem;
+}
+
+.prof-grid span {
+    display: block;
+    opacity: .65;
+}
+
+.prof-grid b {
+    font-size: 1.15rem;
+}
+
+.arch-label {
+    opacity: .65;
+}
+
+.arch-class {
+    font-size: 2rem;
+    font-weight: 650;
+    margin: .2rem 0 1rem 0;
+}
+
+.arch-foot {
+    background: rgba(128, 128, 128, .08);
+    border-radius: 12px;
+    padding: 1rem 1.2rem;
+    margin-bottom: 1rem;
+}
+
+.arch-foot-name {
+    font-weight: 650;
+    font-size: 1.1rem;
+    margin-bottom: .4rem;
+}
+
+.arch-value {
+    font-size: 1.9rem;
+    font-weight: 650;
+}
+
+.arch-type {
+    font-weight: 600;
+    margin: .2rem 0;
+}
+
+/* page background (dark mode overrides this) */
+.stApp,
+[data-testid="stAppViewContainer"] {
+    background: #f5f7fa;
+}
+
+/* Data Upload: required files checklist */
+.req-box {
+    background: rgba(128, 128, 128, .08);
+    border-radius: 12px;
+    padding: .9rem 1.1rem;
+    margin-bottom: 1rem;
+}
+
+.req-title {
+    opacity: .65;
+    font-weight: 600;
+    margin-bottom: .4rem;
+}
+
+.req-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: .35rem 0;
+}
+
+.req-row span {
+    opacity: .65;
+    font-size: .95rem;
+}
+
+.dist-note {
+    opacity: .65;
+    font-size: .9rem;
+}
+
+/* User Management */
+.u-head { font-size: .85rem; font-weight: 600; }
+.u-name { display: flex; align-items: center; gap: .7rem; }
+.u-av { width: 2.2rem; height: 2.2rem; border-radius: 50%; background: rgba(72, 101, 135, .16); display: flex;
+        align-items: center; justify-content: center; font-weight: 600; flex: none; }
+.u-mail { opacity: .65; font-size: .9rem; }
+.u-off { background: #fde8e8; color: #b83232; border-radius: 999px; padding: 0 .5rem; font-size: .75rem; margin-left: .4rem; }
+.st-key-user_accounts [data-testid="stVerticalBlock"] { gap: .35rem; }
+.st-key-user_accounts hr { margin: .25rem 0; }
+[class*="st-key-deact"] button, [class*="st-key-deact"] button p { color: #c0392b; }

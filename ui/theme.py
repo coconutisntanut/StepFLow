@@ -4,8 +4,8 @@ from __future__ import annotations
 import streamlit as st
 
 LIGHT = dict(text="#172746", axis="#64748b", grid="#e2e8f0")
-DARK = dict(bg="#081427", side="#061022", panel="#0d1b34", panel2="#14264a", border="rgba(255,255,255,0.08)", text="#e2e8f0", muted="#aab6cc", accent="#6d87ff",
-            grid="#30394c", axis="#aab6cc")
+DARK = dict(bg="#0b1526", side="#08111f", panel="#162338", panel2="#1e2e48", border="#3d506a", text="#f1f5f9", muted="#b0bed0", accent="#6d87ff",
+            grid="#34445c", axis="#b0bed0")
 
 
 def is_dark() -> bool:
@@ -27,7 +27,10 @@ section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{background
 section[data-testid="stSidebar"] .stButton > button p {{color:inherit !important;}}
 .sf-label {{color:{d['muted']} !important;}}
 .sf-name {{color:{d['text']} !important;}}
-div[data-testid="stVerticalBlockBorderWrapper"] {{background:{d['panel']} !important; border:1px solid {d['border']} !important; border-radius:16px !important; box-shadow:0 6px 18px rgba(0,0,0,0.28) !important;}}
+/* cards: older Streamlit draws them on stVerticalBlockBorderWrapper, newer on a bordered stVerticalBlock */
+div[data-testid="stVerticalBlockBorderWrapper"],
+[data-testid="stVerticalBlock"][data-test-scroll-behavior]:not(.st-key-sb_bottom) {{background:{d['panel']} !important; border:1px solid {d['border']} !important; border-radius:12px !important; box-shadow:0 4px 12px rgba(0,0,0,0.25) !important; padding:20px !important;}}
+div[data-testid="stVerticalBlockBorderWrapper"] [data-testid="stVerticalBlock"] {{border:none !important; box-shadow:none !important; background:transparent !important; padding:0 !important;}}
 .card-title {{color:{d['muted']} !important;}} .big-result {{color:{d['text']} !important;}}
 div[data-baseweb="input"], div[data-baseweb="base-input"], div[data-baseweb="select"] > div, div[data-baseweb="textarea"], [data-testid="stNumberInputContainer"] {{background:{d['panel2']} !important; border-color:{d['border']} !important; color:{d['text']} !important;}}
 input, textarea {{color:{d['text']} !important; -webkit-text-fill-color:{d['text']} !important;}}
@@ -58,6 +61,14 @@ hr {{border-color:{d['border']} !important;}}
 [data-testid="stDialog"] [role="dialog"] {{background:{d['panel']} !important; border:1px solid {d['border']} !important; color:{d['text']} !important;}}
 [data-testid="stDialog"] [role="dialog"] * {{color:{d['text']};}}
 [data-testid="stDialog"] .so-icon svg {{stroke:{d['text']};}}
+/* newer Streamlit builds its select boxes on react-aria ComboBox instead of baseweb */
+.react-aria-ComboBox > div {{background:{d['panel2']} !important; border:1px solid {d['border']} !important; color:{d['text']} !important;}}
+.react-aria-ComboBox input {{color:{d['text']} !important; -webkit-text-fill-color:{d['text']} !important;}}
+.react-aria-ComboBox button, .react-aria-ComboBox button svg {{color:{d['muted']} !important;}}
+[role="listbox"], .react-aria-Popover {{background:{d['panel2']} !important; color:{d['text']} !important; border-color:{d['border']} !important;}}
+[role="listbox"] [role="option"], [role="listbox"] [role="option"] * {{color:{d['text']} !important;}}
+[role="listbox"] [role="option"]:hover, [role="listbox"] [role="option"][data-focused="true"] {{background:#2a3d5e !important;}}
+.pv-av {{color:{d['text']};}} .pv-box {{background:rgba(255,255,255,.05);}}
 code {{background:{d['panel2']} !important; color:#9db4ff !important;}}
 </style>"""
 

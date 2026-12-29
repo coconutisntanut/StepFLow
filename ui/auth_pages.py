@@ -84,10 +84,35 @@ def _login():
             _go("signup", su_step=1)
 
 
+def _send_code(email: str) -> bool:
+    """Sends a reset code unless one went out in the last minute. Returns False only if the email could not be sent."""
+    email = email.strip().lower()
+    if auth.reset_wait(email) > 0:
+        return True
+    code = auth.request_reset(email)
+    if code:
+        return mailer.send_email(email, "Your StepFlow password reset code",
+                                 f"Your StepFlow reset code is {code}. It expires in {auth.RESET_MINUTES} minutes.\n"
+                                 "If you did not ask for this, you can ignore this email.")
+    return True
+
+
+def _send_code(email: str) -> bool:
+    """Sends a reset code unless one went out in the last minute. Returns False only if the email could not be sent."""
+    email = email.strip().lower()
+    if auth.reset_wait(email) > 0:
+        return True
+    code = auth.request_reset(email)
+    if code:
+        return mailer.send_email(email, "Your StepFlow password reset code",
+                                 f"Your StepFlow reset code is {code}. It expires in {auth.RESET_MINUTES} minutes.\n"
+                                 "If you did not ask for this, you can ignore this email.")
+    return True
+
+
 def _forgot():
     with st.container(key="logincard"):
-        st.markdown(SWOOSH + "<div style='text-align:center;font-weight:800;font-size:1.4rem;margin-bottom:.3rem'>Reset your password</div>",
-                    unsafe_allow_html=True)
+        st.markdown(SWOOSH + "<div class='sf-welcome'>Reset Your Password</div>", unsafe_allow_html=True)
         if st.session_state.get("reset_step", 1) == 1:
             st.markdown("<div style='text-align:center;color:#6f7488;font-size:.85rem;margin-bottom:1rem'>"
                         "Enter the email address associated with your account to receive a six-digit verification code.</div>", unsafe_allow_html=True)
@@ -95,13 +120,9 @@ def _forgot():
                 email = st.text_input("Email Address", placeholder="Email Address")
                 go = st.form_submit_button("Send Verification Code", type="primary")
             if go:
-                code = auth.request_reset(email)
-                if code:
-                    mailer.send_email(email.strip(), "Your StepFlow password reset code",
-                                      f"Your StepFlow reset code is {code}. It expires in {auth.RESET_MINUTES} minutes.\n"
-                                      "If you did not ask for this, you can ignore this email.")
-                _go("forgot", reset_email=email.strip().lower(), reset_step=2,
-                    reset_demo_code=code if (code and not mailer.configured()) else None)
+                if _send_code(email):
+                    _go("forgot", reset_email=email.strip().lower(), reset_step=2)
+                st.error("We could not send the email right now. Please try again later or ask a StepFlow administrator to reset your password.")
         else:
             email = st.session_state["reset_email"]
             st.markdown(f"<div style='text-align:center;color:#6f7488;font-size:.85rem;margin-bottom:1rem'>If an account exists for the email "
@@ -119,6 +140,16 @@ def _forgot():
                 if ok:
                     _go("login", just_reset=True)
                 st.error(msg)
+            if st.button("Didn't receive a code? Resend Code", key="resend_btn", type="tertiary"):
+                wait = auth.reset_wait(email)
+                if wait > 0:
+                    st.warning(f"Please wait {wait} seconds before requesting another code.")
+                elif _send_code(email):
+                    st.success("If an account exists for this email address, a new verification code has been sent.")
+                else:
+                    st.error("We could not send the email right now. Please try again later.")
+        if st.button("Back to Sign In", key="forgot_back", type="tertiary"):
+            _go("login")
 
 
 def _signup():

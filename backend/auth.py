@@ -131,7 +131,18 @@ def reset_password(user_id: int) -> str:
 
 
 RESET_MINUTES, RESET_TRIES = 15, 5
+RESEND_SECONDS = 60   # a new reset code can be requested once a minute
 
+
+def reset_wait(email: str) -> int:
+    """Seconds left before another reset code may be sent to this email (0 = allowed now)."""
+    email = email.strip().lower()
+    with _db() as con:
+        r = con.execute("SELECT expires FROM resets WHERE email=?", (email,)).fetchone()
+    if r is None:
+        return 0
+    sent_at = r["expires"] - RESET_MINUTES * 60
+    return max(0, int(RESEND_SECONDS - (time.time() - sent_at)))
 
 def request_reset(email: str) -> str | None:
     """Makes a 6-digit code (valid 15 minutes) if the email has an active account. Returns the code, or None."""

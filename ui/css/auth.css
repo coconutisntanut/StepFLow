@@ -419,3 +419,9 @@ div[data-testid="stElementContainer"]:has([data-testid="stFormSubmitButton"]),
 
 /* Create an Account uses the same input style as Sign In (no icons) */
 .st-key-logincard [class*="st-key-su_"] input { background: #fff !important; background-image: none !important; padding-left: .75rem !important; }
+
+/* Reset password, step 2: show the field labels */
+.st-key-reset2box label { display: flex !important; font-size: .95rem; color: #4b5563; }
+
+.st-key-resend_btn { display: flex; justify-content: center; width: 100% !important; }
+.st-key-resend_btn button { color: NAVY; font-size: .95rem; padding: 0; min-height: 0; background: none; border: none; }

@@ -615,9 +615,9 @@ def page_admin():
                          f"<div class='dist-track'><div class='dist-fill' style='width:{pct:.1f}%;background:{colors[k]}'></div></div>")
             st.markdown(html, unsafe_allow_html=True)
             st.caption(f"Based on Arch Index-derived labels from {total} participants. "
-                       "The Normal class includes high-arched feet without flat foot.")
+                       "The Normal class includes participants with no flat foot, including those with high arches.")
     with b.container(border=True, height=420):
-        card_title("Cross-Validated Classification Accuracy")
+        card_title("Model Performance")
         if res is None:
             st.info("The models have not been trained yet. Open Model Evaluation to train them.")
         else:
@@ -627,10 +627,12 @@ def page_admin():
             fig.update_layout(height=170, margin=dict(l=0, r=0, t=0, b=0),
                               annotations=[dict(text=f"<b>{acc * 100:.1f}%</b>", x=0.5, y=0.5, showarrow=False, font=dict(size=22))])
             st.plotly_chart(fig, key="admin-acc")
+            st.markdown("<div class='acc-label'>Cross-Validated Accuracy</div>", unsafe_allow_html=True)
+            st.divider()
             st.markdown(f"<div class='dist-row'><span>Macro F1-score</span><b>{res['mean']['f1']:.3f}</b></div>"
                         f"<div class='dist-row'><span>Unilateral recall</span><b>{res['per_class']['Unilateral']['recall']:.3f}</b></div>",
                         unsafe_allow_html=True)
-            st.caption("Classification accuracy of the Random Forest model using walking-pressure and demographic features, "
+            st.caption("Random Forest classification using walking-pressure and demographic features, "
                        "evaluated through nested cross-validation.")
 
     with st.container(border=True):
@@ -674,8 +676,8 @@ def page_admin():
                     cc[2].markdown(r["Arch Index-Based Classification"])
                     cc[3].button("View Report", key=f"scan{pid}", on_click=go_report, args=(pid,))
         with st.container(key="rec_pager"):
-            foot = st.columns([6, 0.6, 1.4, 0.6], vertical_alignment="center")
+            foot = st.columns([12, 0.7, 1, 0.7], gap="small", vertical_alignment="center")
         foot[0].caption(f"{len(out)} participants")
         foot[1].button(":material/chevron_left:", key="pg_prev", disabled=pg <= 1, on_click=_set_page, args=(pg - 1,), help="Previous page")
-        foot[2].markdown(f"<div style='text-align:center'>{pg} of {pages}</div>", unsafe_allow_html=True)
+        foot[2].markdown(f"<div style='text-align:center;white-space:nowrap'>{pg} of {pages}</div>", unsafe_allow_html=True)
         foot[3].button(":material/chevron_right:", key="pg_next", disabled=pg >= pages, on_click=_set_page, args=(pg + 1,), help="Next page")

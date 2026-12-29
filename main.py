@@ -28,8 +28,8 @@ if user is None:
 
 ROLE_PAGES = {
     "participant": {"My Results": page_user},
-    "admin": {"Overview": page_admin, "Cohort Explorer": page_cohort, "Data Upload": page_upload,
-              "Participant Reports": page_report, "Model Evaluation": page_check, "User Management": page_users},
+    "admin": {"Overview": page_admin, "Data Upload": page_upload, "Participant Reports": page_report,
+              "Cohort Explorer": page_cohort, "Model Evaluation": page_check, "User Management": page_users},
 }
 PAGES = ROLE_PAGES[user["role"]]
 if st.session_state.get("page") not in PAGES:

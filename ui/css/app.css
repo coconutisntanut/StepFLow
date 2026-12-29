@@ -458,3 +458,7 @@ section[data-testid="stSidebar"] .sf-label { text-transform: uppercase; letter-s
 
 /* Sidebar filters */
 .sf-filters { font-weight: 650; font-size: 1.15rem; margin: 1.2rem 0 .2rem 0; padding-top: 1rem; border-top: 1px solid #eceef5; }
+
+/* Sidebar navigation groups */
+section[data-testid="stSidebar"] .sf-group { margin: 1.1rem 0 .25rem 0; padding-left: .2rem; }
+section[data-testid="stSidebar"] .sf-group-first { margin-top: .6rem; }

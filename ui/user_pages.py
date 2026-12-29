@@ -170,8 +170,8 @@ def _upload_view(rec: dict):
                         f"<div class='res-prob'>Model-Estimated Probability: {probs[top]:.0%}</div></div></div>", unsafe_allow_html=True)
             st.divider()
             st.write(CLASS_SUMMARY[top])
-            st.caption("This is a preliminary screening result, not a medical diagnosis. The probabilities are model estimates and "
-                       "have not been clinically validated.", icon=":material/info:")
+            st.info("This is a preliminary screening result, not a medical diagnosis. The probabilities are model estimates and "
+                    "have not been clinically validated.", icon=":material/info:")
             if probs[top] < 0.5:
                 st.caption("The model is not very confident about this result: its highest probability is below 50%.")
             with st.expander("How reliable is this result?"):
